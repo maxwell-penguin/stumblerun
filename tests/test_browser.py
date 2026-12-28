@@ -141,8 +141,8 @@ def test_validation_messages_reach_the_model(url, chromium, tmp_path):
             return next(e["note"] for e in seen["elements"]
                         if f'"{label}"' in e["desc"] and not e["desc"].startswith("label"))
 
-        assert note("Name") == 'message: "Required"'
-        assert note("Email") == 'message: "Required"'
+        assert note("Name") == 'newly shown after your click: "Required"'
+        assert note("Email") == 'newly shown after your click: "Required"'
         assert note("City") == note("Bio") == ""
         assert note("Code") == 'message: "Six digits from your invite"'
         assert note("First") == note("Last") == note("Create account") == ""
@@ -201,3 +201,38 @@ def test_waiting_for_a_page_that_never_stops_moving_is_limited(url, chromium, tm
         start = time.monotonic()
         browser._settle()
         assert 2.5 < time.monotonic() - start < 6
+
+
+def notes_by_label(seen):
+    return {e["desc"].split('"')[1]: e["note"] for e in seen["elements"]
+            if not e["desc"].startswith("label")}
+
+
+def test_message_that_appears_after_a_click_is_labelled(url, chromium, tmp_path):
+    page = url.replace("page.html", "newmessage.html")
+    with BrowserSession(chromium, page, tmp_path) as browser:
+        browser.act(decide(browser.observe(), "click", "Send"))
+        notes = notes_by_label(browser.observe())
+        assert notes["Message"] == 'newly shown after your click: "Tell us about your request."'
+        # Old help text stays ordinary, even beside a new error.
+        assert notes["Nickname"] == 'message: "Shown to others"'
+        assert notes["Email"] == ('message: "We never share it" '
+                                  'newly shown after your click: "Enter an email."')
+        assert "[invalid]" not in str(notes)
+
+        # The label is only for the look straight after the click.
+        browser.act(decide(browser.observe(), "type", "Nickname", text="Sam"))
+        assert notes_by_label(browser.observe())["Message"] == 'message: "Tell us about your request."'
+
+
+def test_help_text_from_focus_or_typing_is_not_labelled(url, chromium, tmp_path):
+    page = url.replace("page.html", "newmessage.html")
+    with BrowserSession(chromium, page, tmp_path) as browser:
+        browser.act(decide(browser.observe(), "type", "Code", text="1"))
+        assert notes_by_label(browser.observe())["Code"] == 'message: "Six digits"'
+
+    with BrowserSession(chromium, page, tmp_path) as browser:
+        seen = browser.observe()
+        number = next(e["id"] for e in seen["elements"] if e["desc"] == 'input "Code"')
+        browser.act({"action": "click", "element": number})  # clicking it focuses it
+        assert notes_by_label(browser.observe())["Code"] == 'message: "Six digits"'
