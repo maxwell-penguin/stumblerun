@@ -92,3 +92,36 @@ def test_numbers_stay_with_their_elements_if_the_page_changes(url, chromium, tmp
         browser.page.evaluate("document.body.insertAdjacentHTML('afterbegin', '<button>Late</button>')")
         browser.act(decide(seen, "type", "Your name", text="Sam"))
         assert browser.page.input_value("#who") == "Sam"
+
+
+def test_styled_checkboxes_are_listed_and_named(url, chromium, tmp_path):
+    page = url.replace("page.html", "checkboxes.html")
+    with BrowserSession(chromium, page, tmp_path) as browser:
+        def controls():
+            return [e["desc"] for e in browser.observe()["elements"]
+                    if "[checkbox]" in e["desc"] or "[radio]" in e["desc"]]
+
+        assert controls() == [
+            'input[checkbox] "Toggle" in "Buy milk" (unchecked)',
+            'input[checkbox] "Toggle" in "Walk dog" (unchecked)',
+            'input[checkbox] "" in "Water plants" (unchecked)',
+            'input[checkbox] "Email me news" (unchecked)',
+            'input[checkbox] "Dark mode" (unchecked)',
+            'input[radio] "Large size" (unchecked)',
+            'input[checkbox] "Select" in "alice@example.com Select" (unchecked)',
+            'input[checkbox] "Select" in "bob@example.com Select" (unchecked)',
+            'input[checkbox] "Delete my account" (unchecked)',
+        ]
+        assert not any("ghost" in e["desc"] for e in browser.observe()["elements"])
+
+        def click(part):
+            seen = browser.observe()
+            number = next(e["id"] for e in seen["elements"] if part in e["desc"])
+            browser.act({"action": "click", "element": number})
+
+        for part in ("Walk dog", "Water plants", "Email me news", "Dark mode", "Large size", "bob@"):
+            click(part)
+        assert [d.endswith("(checked)") for d in controls()] == [
+            False, True, True, True, True, True, False, True, False]
+        with pytest.raises(Blocked, match="Safety"):
+            click("Delete my account")
