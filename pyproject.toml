@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stumblerun"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["anthropic>=2.25", "playwright>=1.66"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+stumblerun = "stumblerun.cli:main"
+
+[tool.setuptools]
+packages = ["stumblerun"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

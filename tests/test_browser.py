@@ -1,0 +1,94 @@
+"""Real Chromium against tests/page.html, served on localhost."""
+
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+from stumblerun.agent import run_agent
+from stumblerun.browser import Blocked, BrowserSession
+
+
+@pytest.fixture(scope="module")
+def url():
+    handler = partial(SimpleHTTPRequestHandler, directory=Path(__file__).parent)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/page.html"
+    server.shutdown()
+
+
+@pytest.fixture(scope="module")
+def chromium():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        yield browser
+        browser.close()
+
+
+def find(seen, label):
+    return next(e["id"] for e in seen["elements"] if f'"{label}' in e["desc"])
+
+
+def decide(seen, action, label=None, **extra):
+    return {"action": action, "element": find(seen, label) if label else 0, "text": "",
+            "submit": False, "direction": "down", "why": "test", "confusion": "", **extra}
+
+
+class ScriptedModel:
+    tokens_in = tokens_out = 0
+
+    def __init__(self):
+        self.script = [("type", "Your name", "Sam"), ("type", "Password", "hunter2"),
+                       ("click", "Sign in", ""), ("done", None, "")]
+
+    def decide(self, goal, seen, history, timeout):
+        if len(self.script) == 1:
+            assert "Hello Sam" in seen["text"]
+        action, label, text = self.script.pop(0)
+        return decide(seen, action, label, text=text)
+
+
+def test_full_run_on_local_page(url, chromium, tmp_path):
+    with BrowserSession(chromium, url, tmp_path) as browser:
+        assert run_agent(browser, ScriptedModel(), tmp_path, "sign in", url) == "done"
+    assert (tmp_path / "trace.zip").stat().st_size > 0
+    assert list((tmp_path / "video").glob("*.webm"))
+    for name in ("steps.jsonl", "report.md"):
+        assert "hunter2" not in (tmp_path / name).read_text()
+
+
+def test_observe_and_safety(url, chromium, tmp_path):
+    with BrowserSession(chromium, url, tmp_path) as browser:
+        seen = browser.observe()
+        assert "Welcome" in seen["text"]
+        assert "hidden secret" not in seen["text"] and "Bottom of page" not in seen["text"]
+
+        with pytest.raises(Blocked, match="Safety"):
+            browser.act(decide(seen, "click", "Delete account"))
+        with pytest.raises(Blocked, match="DELETE request"):
+            browser.act(decide(browser.observe(), "click", "Tidy up"))
+        with pytest.raises(Blocked, match="leaving the domain"):
+            browser.act(decide(browser.observe(), "click", "Partner site"))
+        assert browser.observe()["url"] == url
+
+        with pytest.raises(RuntimeError, match="Nothing visibly changed"):
+            browser.act(decide(browser.observe(), "click", "Dead button"))
+        with pytest.raises(Blocked, match="left the app"):
+            browser.act(decide(browser.observe(), "back"))
+        assert browser.observe()["url"] == url
+
+        for _ in range(3):
+            browser.act(decide(browser.observe(), "scroll"))
+        assert "Bottom of page" in browser.observe()["text"]
+
+
+def test_numbers_stay_with_their_elements_if_the_page_changes(url, chromium, tmp_path):
+    with BrowserSession(chromium, url, tmp_path) as browser:
+        seen = browser.observe()
+        browser.page.evaluate("document.body.insertAdjacentHTML('afterbegin', '<button>Late</button>')")
+        browser.act(decide(seen, "type", "Your name", text="Sam"))
+        assert browser.page.input_value("#who") == "Sam"

@@ -1,0 +1,15 @@
+<!doctype html>
+<title>Test app</title>
+<h1>Welcome</h1>
+<form onsubmit="event.preventDefault(); out.textContent = 'Hello ' + who.value">
+  <label for="who">Your name</label> <input id="who">
+  <label for="pw">Password</label> <input id="pw" type="password">
+  <button>Sign in</button>
+</form>
+<p id="out"></p>
+<button>Dead button</button>
+<button onclick="out.textContent = 'gone'">Delete account</button>
+<button onclick="fetch('/item', {method: 'DELETE'})">Tidy up</button>
+<a href="http://example.invalid/away">Partner site</a>
+<p style="display:none">hidden secret text</p>
+<p style="margin-top:2000px">Bottom of page</p>
