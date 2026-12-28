@@ -236,3 +236,39 @@ def test_help_text_from_focus_or_typing_is_not_labelled(url, chromium, tmp_path)
         number = next(e["id"] for e in seen["elements"] if e["desc"] == 'input "Code"')
         browser.act({"action": "click", "element": number})  # clicking it focuses it
         assert notes_by_label(browser.observe())["Code"] == 'message: "Six digits"'
+
+
+class Recorder:
+    """Plays a script and keeps the history it was shown before the last step."""
+    tokens_in = tokens_out = 0
+
+    def __init__(self, *script):
+        self.script, self.history = list(script), []
+
+    def decide(self, goal, seen, history, timeout):
+        self.history = [dict(h) for h in history]
+        action, label = self.script.pop(0)
+        return decide(seen, action, label)
+
+
+def test_history_keeps_what_a_click_made_appear_after_scrolling_away(url, chromium, tmp_path):
+    page = url.replace("page.html", "newmessage.html")
+    model = Recorder(("click", "Send"), ("scroll", None), ("scroll", None), ("done", None))
+    with BrowserSession(chromium, page, tmp_path) as browser:
+        run_agent(browser, model, tmp_path, "send", page)
+        assert not any("Message" in e["desc"] for e in browser.observe()["elements"])  # out of view
+
+    click, *scrolls = model.history
+    assert click["appeared"] == [
+        'under "Message" (empty): "Tell us about your request."',
+        'under "Email" (empty): "Enter an email."',
+    ]  # and nothing for the help text that was already there
+    assert not any(h.get("appeared") for h in scrolls)
+
+
+def test_history_has_nothing_for_unchanged_help_text(url, chromium, tmp_path):
+    page = url.replace("page.html", "newmessage.html")
+    model = Recorder(("click", "Nickname"), ("click", "Code"), ("done", None))
+    with BrowserSession(chromium, page, tmp_path) as browser:
+        run_agent(browser, model, tmp_path, "look", page)
+    assert [h.get("appeared") for h in model.history] == [None, None]

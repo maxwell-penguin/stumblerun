@@ -174,7 +174,11 @@ OBSERVE_JS = """(tag_elements) => {
 
     const id = elements.length + 1;
     if (tag_elements) el.setAttribute('data-sr', id);
-    elements.push({id, desc, invalid, messages, field: keyOf(field), self: keyOf(el.control || field),
+    const own = control || field;
+    elements.push({id, desc, name: control ? names.get(control) : label,
+      state: !own ? '' : control ? (control.checked || control.getAttribute('aria-checked') === 'true' ? 'checked' : 'unchecked')
+             : (own.value ?? own.innerText).trim() ? 'filled' : 'empty',
+      invalid, messages, field: keyOf(field), self: keyOf(el.control || field),
       risk: isField && !['submit', 'button'].includes(type) ? '' : hidden(el),
       enterRisk: form ? hidden(submit) + ' ' + (form.getAttribute('action') || '') : '',
       payment: card(form), cardField});
@@ -324,14 +328,19 @@ class BrowserSession:
         self.elements = {e["id"]: e for e in seen["elements"]}
         known, clicked_field = self.clicked or ({}, None)
         self.clicked = None
+        appeared = []
         for e in seen["elements"]:
             # Not for the clicked field itself: its help text may just be a focus effect.
-            e["note"] = field_note(e, None if e["field"] == clicked_field else known.get(e["field"]))
+            before = None if e["field"] == clicked_field else known.get(e["field"])
+            e["note"] = field_note(e, before)
+            new = [] if before is None else [m for m in e["messages"] if m not in before]
+            if new:  # kept in the action history, so it survives scrolling away
+                appeared.append(f'under "{e["name"]}" ({e["state"]}): "{" ".join(new)[:200]}"')
         notices, self.notices = self.notices, []
         lines = seen["text"].split("\n")
         new = [] if self.last_text is None else list((Counter(lines) - self.last_text).elements())
         self.last_text = Counter(lines)
-        return {"url": self.page.url, "notices": notices, **seen,
+        return {"url": self.page.url, "notices": notices, "appeared": appeared, **seen,
                 "text": seen["text"][:4000], "new_text": new[:30]}
 
     def _snapshot(self):
