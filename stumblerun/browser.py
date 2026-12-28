@@ -16,17 +16,75 @@ OBSERVE_JS = """(tag_elements) => {
   const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,label,[onclick],' +
               '[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],' +
               '[role=option],[role=switch],[contenteditable=true]';
+
+  const hit = (e, r) => {  // does a click in the middle of this box reach e?
+    const top = document.elementFromPoint((Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2,
+                                          (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2);
+    return top && (e === top || e.contains(top)) ? top : null;
+  };
+  const clickable = e => shown(e) && inView(e.getBoundingClientRect()) && !!hit(e, e.getBoundingClientRect());
+
+  // Checkboxes, radios and switches are often transparent or hidden, with something else drawn instead.
+  const CHECKABLE = 'input[type=checkbox],input[type=radio],[role=checkbox],[role=radio],[role=switch]';
+  const draws = (e, box) => {  // does e paint something a user would take for the control at box?
+    const r = e.getBoundingClientRect();
+    if (!shown(e) || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom)
+      return false;
+    const s = getComputedStyle(e);
+    if (e.matches('svg,img,canvas') || s.backgroundImage !== 'none') return true;
+    if (['::before', '::after'].some(p => !['none', 'normal'].includes(getComputedStyle(e, p).content))) return true;
+    const small = Math.max(r.width, r.height) <= 3 * Math.max(box.width, box.height, 24);
+    return small && (s.boxShadow !== 'none' || s.backgroundColor !== 'rgba(0, 0, 0, 0)' ||
+                     (s.borderTopStyle !== 'none' && parseFloat(s.borderTopWidth) > 0));
+  };
+  const clickTarget = el => {  // what the user would click to use this control, or null
+    if (clickable(el)) return el;
+    const labels = [...(el.labels || [])];
+    const box = el.getBoundingClientRect();
+    // Transparent but in place: clickable if something is drawn there.
+    if (el.checkVisibility({visibilityProperty: true}) && inView(box) &&
+        (!el.parentElement || shown(el.parentElement))) {
+      const top = hit(el, box);
+      const near = [el.parentElement, ...el.parentElement.querySelectorAll('*')].filter(e => e !== el);
+      if (top && near.some(e => draws(e, box))) return el;
+    }
+    // Not usable itself: a visible label stands in for it.
+    return labels.find(l => clickable(l) && (l.innerText.trim() ||
+      [l, ...l.querySelectorAll('*')].some(e => draws(e, l.getBoundingClientRect())))) || null;
+  };
+
+  const labelText = el => short([...(el.labels || [])].map(l => l.innerText).join(' '));
+  const ownName = el => labelText(el) || short(el.getAttribute('aria-label') ||
+      (el.getAttribute('aria-labelledby') || '').split(' ').map(i => document.getElementById(i)?.innerText || '').join(' ').trim() ||
+      (el.matches('input') ? '' : el.innerText) || el.title);
+  const checkables = [...document.querySelectorAll(CHECKABLE)];
+  const names = new Map(checkables.map(el => [el, ownName(el)]));
+  const proxies = new Map();  // click target -> control
+  for (const el of checkables) {
+    const target = clickTarget(el);
+    if (target) proxies.set(target, el);
+  }
+  // Which item is it for? Needed when the name is missing, unseen or repeated.
+  const context = el => {
+    const name = names.get(el);
+    const twins = checkables.filter(o => o !== el && names.get(o) === name);
+    if (labelText(el) && !twins.length) return '';
+    for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+      if (twins.some(o => a.contains(o))) break;  // reached other items
+      const text = short(a.innerText);
+      if (text && text !== name) return text;
+    }
+    return '';
+  };
+
   const elements = [];
   for (const el of document.querySelectorAll('body *')) {
     const pointer = getComputedStyle(el).cursor === 'pointer' &&
                     getComputedStyle(el.parentElement).cursor !== 'pointer';
-    if (!(el.matches(SEL) || pointer) || !shown(el)) continue;
-    const r = el.getBoundingClientRect();
-    if (!inView(r)) continue;
-    const x = (Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2;
-    const y = (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2;
-    const top = document.elementFromPoint(x, y);
-    if (!top || !(el === top || el.contains(top))) continue;  // covered, e.g. by a modal
+    const control = proxies.get(el);  // set if clicking el works a checkbox or radio
+    if (!control) {
+      if (el.matches(CHECKABLE) || !(el.matches(SEL) || pointer) || !clickable(el)) continue;
+    }
 
     const tag = el.tagName.toLowerCase();
     const type = el.getAttribute('type') || '';
@@ -45,8 +103,14 @@ OBSERVE_JS = """(tag_elements) => {
       if (['checkbox', 'radio'].includes(type)) desc += el.checked ? ' (checked)' : ' (unchecked)';
       else if (el.value) desc += secret ? ' (filled)' : ` value="${short(el.value)}"`;
     }
+    if (control) {
+      const kind = control.getAttribute('role') || control.type;
+      const item = context(control);
+      desc = `${control.tagName.toLowerCase()}[${kind}] "${names.get(control)}"` + (item ? ` in "${item}"` : '') +
+             (control.checked || control.getAttribute('aria-checked') === 'true' ? ' (checked)' : ' (unchecked)');
+    }
     if (tag === 'select') desc += ' options: ' + short([...el.options].map(o => o.text).join(' | '));
-    if (el.disabled) desc += ' (disabled)';
+    if ((control || el).disabled) desc += ' (disabled)';
 
     // Extra strings the safety check reads but the model never sees.
     const form = el.form || el.closest('form');
