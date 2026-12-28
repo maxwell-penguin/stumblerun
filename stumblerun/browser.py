@@ -97,11 +97,11 @@ OBSERVE_JS = """(tag_elements) => {
   const FIELD = 'input:not([type=hidden]),select,textarea,button,[contenteditable=true],' + CHECKABLE;
   const messageText = (root, name) => textNodes(root)
     .filter(n => !n.parentElement.closest(NOT_MESSAGE))
-    .map(n => n.data.replace(/\s+/g, ' ').trim())
+    .map(n => n.data.replace(/\\s+/g, ' ').trim())
     .filter(t => t.length <= 120 && t !== name && t !== '*');
   const messageFor = (field, name) => {
     const ids = ['aria-errormessage', 'aria-describedby']
-      .flatMap(a => (field.getAttribute(a) || '').split(/\s+/));
+      .flatMap(a => (field.getAttribute(a) || '').split(/\\s+/));
     let found = ids.map(i => i && document.getElementById(i)).filter(Boolean)
       .flatMap(e => messageText(e, name));
     const sameGroup = o => o === field || (field.type === 'radio' && o.type === 'radio' && o.name === field.name);
