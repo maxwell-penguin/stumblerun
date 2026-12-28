@@ -39,6 +39,42 @@ After the run, one extra model call groups the confusion notes into findings
 severity are the model's judgement; raw notes stay in `steps.jsonl`. If the call
 fails, the report lists the notes step by step and there is no `findings.json`.
 
+## Forms that send nothing
+
+After a click or Enter submits a `<form>` and new text appears, the report adds
+"No request was seen sending this form's data" if no fetch, XHR, navigation,
+beacon or WebSocket message carried any of the entered values (images, fonts and
+known analytics hosts are ignored). This comes from code, not the model, and does
+**not** show the data was lost: an app may save it in the browser. It can be
+wrong if the data is encoded or sent much later, or if a validation error is not
+tied to a field. Script-only "forms" without a submit event are not checked.
+
+## Scoring against a human answer key
+
+Write one key per flow, from what real people hit:
+
+```json
+{"flow": "reserve a table",
+ "problems": [{"id": "P1", "description": "Message is required but not marked", "people": 3}]}
+```
+
+```sh
+stumblerun score --key keys/reserve.json --runs runs/<id1> runs/<id2>
+```
+
+The first call asks the model to propose matches, writes `matches.json` beside the
+key (or `--matches <file>`) and stops. Review it: fix any `matches`, and where it
+is empty set `"label"` to `"false"` or `"missed"` (real, but not in the key). Run
+the same command again to score. That uses your file and calls no model; only runs
+not yet in the file get new proposals.
+
+- Precision: findings matched or labelled `missed`, out of all findings.
+- Recall: key problems matched, out of all key problems. `missed` findings do not
+  change it.
+- Averages are over runs, not pooled. A run with no findings has no precision.
+
+Do not put passwords in keys; only `password: x` or `password=x` forms are redacted.
+
 ## Use test accounts only
 
 Typed passwords are removed from `steps.jsonl`, `report.md`, `console.log`,
