@@ -79,38 +79,47 @@ OBSERVE_JS = """(tag_elements) => {
   };
 
   const range = document.createRange();
-  const onScreen = node => {  // a text node the user can actually read
+  const onScreen = (node, anywhere) => {  // a text node the user can actually read
     const parent = node.parentElement;
     if (!node.data.trim() || !shown(parent)) return false;
     const box = parent.getBoundingClientRect();  // 1px boxes are screen-reader-only text
+    if (anywhere) return box.width > 1 && box.height > 1;
     range.selectNodeContents(node);
     return (inView(box) || getComputedStyle(parent).display === 'contents') && inView(range.getBoundingClientRect());
   };
-  const textNodes = root => {
+  const textNodes = (root, anywhere) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = [];
-    for (let node; (node = walker.nextNode());) if (onScreen(node)) found.push(node);
+    for (let node; (node = walker.nextNode());) if (onScreen(node, anywhere)) found.push(node);
     return found;
   };
 
   // The message that belongs to a field: what aria points at, else short text in its own wrapper.
   const NOT_MESSAGE = 'label,legend,button,a,select,option,textarea,script,style,h1,h2,h3,[contenteditable]';
   const FIELD = 'input:not([type=hidden]),select,textarea,button,[contenteditable=true],' + CHECKABLE;
-  const messageText = (root, name) => textNodes(root)
+  const messageText = (root, name, anywhere) => textNodes(root, anywhere)
     .filter(n => !n.parentElement.closest(NOT_MESSAGE))
     .map(n => n.data.replace(/\\s+/g, ' ').trim())
     .filter(t => t.length <= 120 && t !== name && t !== '*');
-  const messageFor = (field, name) => {
+  const messageFor = (field, name, anywhere) => {
     const ids = ['aria-errormessage', 'aria-describedby']
       .flatMap(a => (field.getAttribute(a) || '').split(/\\s+/));
     let found = ids.map(i => i && document.getElementById(i)).filter(Boolean)
-      .flatMap(e => messageText(e, name));
+      .flatMap(e => messageText(e, name, anywhere));
     const sameGroup = o => o === field || (field.type === 'radio' && o.type === 'radio' && o.name === field.name);
     for (let a = field.parentElement, depth = 0; !found.length && a && depth < 3; a = a.parentElement, depth++) {
       if (a.matches('form,body,fieldset,main,table,tr,ul,ol') || [...a.querySelectorAll(FIELD)].some(o => !sameGroup(o))) break;
-      found = messageText(a, name);
+      found = messageText(a, name, anywhere);
     }
-    return [...new Set(found)].join(' ').slice(0, 200);
+    return [...new Set(found)].map(t => t.slice(0, 200));
   };
+
+  // An identity that survives renumbering, to compare a field's messages across a click.
+  const keyOf = e => e ? (e.__srKey = e.__srKey || Math.random().toString(36).slice(2)) : null;
+  const known = {};  // every rendered field's messages, on screen or not
+  for (const f of document.querySelectorAll(FIELD)) {
+    if (!f.matches('button') && (shown(f) || [...(f.labels || [])].some(shown)))
+      known[keyOf(f)] = messageFor(f, checkables.includes(f) ? names.get(f) : '', true);
+  }
 
   const elements = [];
   for (const el of document.querySelectorAll('body *')) {
@@ -149,11 +158,10 @@ OBSERVE_JS = """(tag_elements) => {
 
     const field = control || (el.matches(FIELD + ',[contenteditable]') && !el.matches('button') &&
                               !['submit', 'button', 'reset', 'image'].includes(type) ? el : null);
-    let note = '';
+    let invalid = false, messages = [];
     if (field) {
-      const bad = field.getAttribute('aria-invalid') === 'true' || field.matches(':user-invalid');  // only once the user would see it
-      const message = messageFor(field, control ? names.get(control) : label);
-      note = [bad ? '[invalid]' : '', message ? `message: "${message}"` : ''].filter(Boolean).join(' ');
+      invalid = field.getAttribute('aria-invalid') === 'true' || field.matches(':user-invalid');  // only once the user would see it
+      messages = messageFor(field, control ? names.get(control) : label);
     }
 
     // Extra strings the safety check reads but the model never sees.
@@ -166,7 +174,11 @@ OBSERVE_JS = """(tag_elements) => {
 
     const id = elements.length + 1;
     if (tag_elements) el.setAttribute('data-sr', id);
-    elements.push({id, desc, note,
+    const own = control || field;
+    elements.push({id, desc, name: control ? names.get(control) : label,
+      state: !own ? '' : control ? (control.checked || control.getAttribute('aria-checked') === 'true' ? 'checked' : 'unchecked')
+             : (own.value ?? own.innerText).trim() ? 'filled' : 'empty',
+      invalid, messages, field: keyOf(field), self: keyOf(el.control || field),
       risk: isField && !['submit', 'button'].includes(type) ? '' : hidden(el),
       enterRisk: form ? hidden(submit) + ' ' + (form.getAttribute('action') || '') : '',
       payment: card(form), cardField});
@@ -174,8 +186,28 @@ OBSERVE_JS = """(tag_elements) => {
   }
 
   const text = textNodes(document.body).map(n => n.data.trim());
-  return {text: text.join('\\n').slice(0, 20000), elements, scroll: scrollY};
+  return {text: text.join('\\n').slice(0, 20000), elements, known, scroll: scrollY};
 }"""
+
+# Resolves once scroll position and layout hold still, or after `limit` ms.
+# Smooth scrolling is animated from script, so no load or network event ends it.
+STILL_JS = """([quiet, limit]) => new Promise(done => {
+  const state = () => {
+    const root = document.documentElement;
+    const boxes = [...document.querySelectorAll('h1,h2,h3,p,a,button,input,select,textarea,label,img')]
+      .slice(0, 300).map(e => { const r = e.getBoundingClientRect();
+                               return [r.x, r.y, r.width, r.height].map(Math.round).join(); });
+    return [scrollX, scrollY, root.scrollWidth, root.scrollHeight, ...boxes].join(';');
+  };
+  const start = performance.now();
+  let last = state(), since = start;
+  const timer = setInterval(() => {
+    const now = performance.now(), current = state();
+    if (current !== last) { last = current; since = now; }
+    if (now - since >= quiet || now - start >= limit) { clearInterval(timer); done(); }
+  }, 100);
+})"""
+STILL_MS, STILL_LIMIT_MS = 400, 3000
 
 DANGEROUS = re.compile(
     r"\b(delete|remove|destroy|erase|trash|deactivate|unsubscribe|pay|purchase|buy now|donate|"
@@ -185,6 +217,17 @@ DANGEROUS = re.compile(
 
 class Blocked(Exception):
     pass
+
+
+def field_note(element, before):
+    """`before` is the field's messages just before a click, or None."""
+    old = element["messages"] if before is None else [m for m in element["messages"] if m in before]
+    new = [] if before is None else [m for m in element["messages"] if m not in before]
+    parts = ["[invalid]" if element["invalid"] else ""]
+    for label, messages in (("message:", old), ("newly shown after your click:", new)):
+        if messages:
+            parts.append(f'{label} "{" ".join(messages)[:200]}"')
+    return " ".join(filter(None, parts))
 
 
 def is_dangerous(text):
@@ -206,6 +249,7 @@ class BrowserSession:
         self.blocked = ""
         self.elements = {}
         self.last_text = None  # what the model was shown last time
+        self.clicked = None  # (messages before the last click, clicked field)
         self.context = browser.new_context(
             viewport={"width": 1280, "height": 800},
             record_video_dir=run_dir / "video",
@@ -272,22 +316,37 @@ class BrowserSession:
             self.page.wait_for_load_state("networkidle", timeout=3000)
         except PlaywrightError:
             pass  # apps that poll never go idle
+        try:
+            self.page.evaluate(STILL_JS, [STILL_MS, STILL_LIMIT_MS])
+        except PlaywrightError:
+            pass  # a navigation replaced the page while we waited
 
     def observe(self):
         if self.page.is_closed():
             self.page = self.context.pages[-1]
         seen = self.page.evaluate(OBSERVE_JS, True)
         self.elements = {e["id"]: e for e in seen["elements"]}
+        known, clicked_field = self.clicked or ({}, None)
+        self.clicked = None
+        appeared = []
+        for e in seen["elements"]:
+            # Not for the clicked field itself: its help text may just be a focus effect.
+            before = None if e["field"] == clicked_field else known.get(e["field"])
+            e["note"] = field_note(e, before)
+            new = [] if before is None else [m for m in e["messages"] if m not in before]
+            if new:  # kept in the action history, so it survives scrolling away
+                appeared.append(f'under "{e["name"]}" ({e["state"]}): "{" ".join(new)[:200]}"')
         notices, self.notices = self.notices, []
         lines = seen["text"].split("\n")
         new = [] if self.last_text is None else list((Counter(lines) - self.last_text).elements())
         self.last_text = Counter(lines)
-        return {"url": self.page.url, "notices": notices, **seen,
+        return {"url": self.page.url, "notices": notices, "appeared": appeared, **seen,
                 "text": seen["text"][:4000], "new_text": new[:30]}
 
     def _snapshot(self):
         seen = self.page.evaluate(OBSERVE_JS, False)  # keep the numbers the model saw
-        return self.page.url, seen["scroll"], seen["text"], [(e["desc"], e["note"]) for e in seen["elements"]]
+        state = [(e["desc"], e["invalid"], e["messages"]) for e in seen["elements"]]
+        return (self.page.url, seen["scroll"], seen["text"], state), seen["known"]
 
     def act(self, decision):
         action = decision["action"]
@@ -297,7 +356,8 @@ class BrowserSession:
             if element is None:
                 raise ValueError(f"No element number {decision.get('element')} on screen.")
         self.blocked = ""
-        before = self._snapshot() if action != "type" else None
+        self.clicked = None
+        before, known = self._snapshot() if action != "type" else (None, {})
         notices = len(self.notices)
 
         if action == "click":
@@ -334,5 +394,7 @@ class BrowserSession:
                 self.page.goto(self.url)
             self._settle()
             raise Blocked(f"That left the app ({left}); returned.")
-        if before and len(self.notices) == notices and self._snapshot() == before:
+        if before and len(self.notices) == notices and self._snapshot()[0] == before:
             raise RuntimeError("Nothing visibly changed.")
+        if action == "click":
+            self.clicked = known, element["self"]

@@ -106,6 +106,8 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
             key = None
             try:
                 seen = browser.observe()
+                if history and seen.get("appeared"):  # caused by the previous step's click
+                    history[-1]["appeared"] = seen["appeared"]
                 step["url"] = seen["url"]
                 key = "no_action"
                 decision = model.decide(goal, seen, history, remaining)
