@@ -1,6 +1,7 @@
 """Playwright session: what is on screen, one action at a time, and the safety rules."""
 
 import re
+from collections import Counter
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Error as PlaywrightError
@@ -77,6 +78,40 @@ OBSERVE_JS = """(tag_elements) => {
     return '';
   };
 
+  const range = document.createRange();
+  const onScreen = node => {  // a text node the user can actually read
+    const parent = node.parentElement;
+    if (!node.data.trim() || !shown(parent)) return false;
+    const box = parent.getBoundingClientRect();  // 1px boxes are screen-reader-only text
+    range.selectNodeContents(node);
+    return (inView(box) || getComputedStyle(parent).display === 'contents') && inView(range.getBoundingClientRect());
+  };
+  const textNodes = root => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = [];
+    for (let node; (node = walker.nextNode());) if (onScreen(node)) found.push(node);
+    return found;
+  };
+
+  // The message that belongs to a field: what aria points at, else short text in its own wrapper.
+  const NOT_MESSAGE = 'label,legend,button,a,select,option,textarea,script,style,h1,h2,h3,[contenteditable]';
+  const FIELD = 'input:not([type=hidden]),select,textarea,button,[contenteditable=true],' + CHECKABLE;
+  const messageText = (root, name) => textNodes(root)
+    .filter(n => !n.parentElement.closest(NOT_MESSAGE))
+    .map(n => n.data.replace(/\s+/g, ' ').trim())
+    .filter(t => t.length <= 120 && t !== name && t !== '*');
+  const messageFor = (field, name) => {
+    const ids = ['aria-errormessage', 'aria-describedby']
+      .flatMap(a => (field.getAttribute(a) || '').split(/\s+/));
+    let found = ids.map(i => i && document.getElementById(i)).filter(Boolean)
+      .flatMap(e => messageText(e, name));
+    const sameGroup = o => o === field || (field.type === 'radio' && o.type === 'radio' && o.name === field.name);
+    for (let a = field.parentElement, depth = 0; !found.length && a && depth < 3; a = a.parentElement, depth++) {
+      if (a.matches('form,body,fieldset,main,table,tr,ul,ol') || [...a.querySelectorAll(FIELD)].some(o => !sameGroup(o))) break;
+      found = messageText(a, name);
+    }
+    return [...new Set(found)].join(' ').slice(0, 200);
+  };
+
   const elements = [];
   for (const el of document.querySelectorAll('body *')) {
     const pointer = getComputedStyle(el).cursor === 'pointer' &&
@@ -112,6 +147,15 @@ OBSERVE_JS = """(tag_elements) => {
     if (tag === 'select') desc += ' options: ' + short([...el.options].map(o => o.text).join(' | '));
     if ((control || el).disabled) desc += ' (disabled)';
 
+    const field = control || (el.matches(FIELD + ',[contenteditable]') && !el.matches('button') &&
+                              !['submit', 'button', 'reset', 'image'].includes(type) ? el : null);
+    let note = '';
+    if (field) {
+      const bad = field.getAttribute('aria-invalid') === 'true' || field.matches(':user-invalid');  // only once the user would see it
+      const message = messageFor(field, control ? names.get(control) : label);
+      note = [bad ? '[invalid]' : '', message ? `message: "${message}"` : ''].filter(Boolean).join(' ');
+    }
+
     // Extra strings the safety check reads but the model never sees.
     const form = el.form || el.closest('form');
     const submit = form && form.querySelector('button:not([type=button]):not([type=reset]),[type=submit]');
@@ -122,22 +166,15 @@ OBSERVE_JS = """(tag_elements) => {
 
     const id = elements.length + 1;
     if (tag_elements) el.setAttribute('data-sr', id);
-    elements.push({id, desc,
+    elements.push({id, desc, note,
       risk: isField && !['submit', 'button'].includes(type) ? '' : hidden(el),
       enterRisk: form ? hidden(submit) + ' ' + (form.getAttribute('action') || '') : '',
       payment: card(form), cardField});
     if (elements.length >= 120) break;
   }
 
-  const text = [];
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  const range = document.createRange();
-  for (let node; (node = walker.nextNode());) {
-    if (!node.data.trim() || !shown(node.parentElement)) continue;
-    range.selectNodeContents(node);
-    if (inView(range.getBoundingClientRect())) text.push(node.data.trim());
-  }
-  return {text: text.join('\\n').slice(0, 4000), elements, scroll: scrollY};
+  const text = textNodes(document.body).map(n => n.data.trim());
+  return {text: text.join('\\n').slice(0, 20000), elements, scroll: scrollY};
 }"""
 
 DANGEROUS = re.compile(
@@ -168,6 +205,7 @@ class BrowserSession:
         self.console, self.network, self.notices = [], [], []
         self.blocked = ""
         self.elements = {}
+        self.last_text = None  # what the model was shown last time
         self.context = browser.new_context(
             viewport={"width": 1280, "height": 800},
             record_video_dir=run_dir / "video",
@@ -241,11 +279,15 @@ class BrowserSession:
         seen = self.page.evaluate(OBSERVE_JS, True)
         self.elements = {e["id"]: e for e in seen["elements"]}
         notices, self.notices = self.notices, []
-        return {"url": self.page.url, "notices": notices, **seen}
+        lines = seen["text"].split("\n")
+        new = [] if self.last_text is None else list((Counter(lines) - self.last_text).elements())
+        self.last_text = Counter(lines)
+        return {"url": self.page.url, "notices": notices, **seen,
+                "text": seen["text"][:4000], "new_text": new[:30]}
 
     def _snapshot(self):
         seen = self.page.evaluate(OBSERVE_JS, False)  # keep the numbers the model saw
-        return self.page.url, seen["scroll"], seen["text"], [e["desc"] for e in seen["elements"]]
+        return self.page.url, seen["scroll"], seen["text"], [(e["desc"], e["note"]) for e in seen["elements"]]
 
     def act(self, decision):
         action = decision["action"]
