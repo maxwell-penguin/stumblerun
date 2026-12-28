@@ -10,6 +10,7 @@ from playwright.sync_api import sync_playwright
 from .agent import run_agent
 from .browser import BrowserSession
 from .model import ClaudeModel
+from .score import ScoreError, score
 
 
 def load_env(path=Path(".env")):
@@ -30,21 +31,46 @@ def positive(value):
     return number
 
 
+def claude():
+    return ClaudeModel(os.environ.get("ANTHROPIC_MODEL") or "claude-sonnet-5-6")
+
+
+def score_command(args, parser):
+    def make_model():
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            parser.error("set ANTHROPIC_API_KEY in .env")
+        return claude()
+
+    try:
+        code, text = score(args.key, args.runs, make_model, args.matches)
+    except ScoreError as exc:
+        print(f"No score: {exc}", file=sys.stderr)
+        return 2
+    print(text)
+    return code
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="stumblerun")
-    run = parser.add_subparsers(dest="command", required=True).add_parser(
-        "run", help="try a goal as a first-time user")
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="try a goal as a first-time user")
+    scoring = commands.add_parser("score", help="score runs against a human answer key")
+    scoring.add_argument("--key", required=True, type=Path)
+    scoring.add_argument("--runs", required=True, nargs="+", type=Path)
+    scoring.add_argument("--matches", type=Path, help="default: matches.json beside the key")
     run.add_argument("--url", required=True)
     run.add_argument("--goal", required=True)
     run.add_argument("--max-steps", type=positive, default=20)
     args = parser.parse_args(argv)
 
     load_env()
+    if args.command == "score":
+        return score_command(args, parser)
     if not args.url.startswith(("http://", "https://")):
         parser.error("--url must start with http:// or https://")
     if not os.environ.get("ANTHROPIC_API_KEY"):
         parser.error("set ANTHROPIC_API_KEY in .env")
-    model = ClaudeModel(os.environ.get("ANTHROPIC_MODEL") or "claude-sonnet-5-6")
+    model = claude()
 
     run_dir = Path("runs") / f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
     run_dir.mkdir(parents=True)
