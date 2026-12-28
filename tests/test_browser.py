@@ -1,6 +1,7 @@
 """Real Chromium against tests/page.html, served on localhost."""
 
 import threading
+import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -181,3 +182,22 @@ def test_required_field_is_marked_only_after_a_failed_submit(url, chromium, tmp_
 
         browser.act(decide(browser.observe(), "type", "Native", text="filled"))
         assert note("Native") == ""
+
+
+def test_waits_for_smooth_scrolling_to_finish(url, chromium, tmp_path):
+    page = url.replace("page.html", "smooth.html")
+    with BrowserSession(chromium, page, tmp_path) as browser:
+        browser.act(decide(browser.observe(), "click", "Reserve"))
+        seen = browser.observe()
+        assert browser.page.evaluate("scrollY") == browser.page.evaluate("booking.offsetTop")
+        assert any('"Guest name"' in e["desc"] for e in seen["elements"])
+
+
+def test_waiting_for_a_page_that_never_stops_moving_is_limited(url, chromium, tmp_path):
+    with BrowserSession(chromium, url, tmp_path) as browser:
+        browser.page.evaluate("""() => setInterval(() => {
+            document.querySelector('h1').style.marginLeft = (performance.now() % 500) + 'px';
+        }, 16)""")
+        start = time.monotonic()
+        browser._settle()
+        assert 2.5 < time.monotonic() - start < 6

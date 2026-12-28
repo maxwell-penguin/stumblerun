@@ -1,0 +1,20 @@
+<!doctype html>
+<title>Smooth scrolling</title>
+<style>body { margin: 0; font: 16px sans-serif; } section { height: 900px; }</style>
+<button onclick="glide(document.getElementById('booking').offsetTop, 1500)">Reserve</button>
+<section>Intro</section>
+<section><h2>Questions</h2></section>
+<section></section>
+<section id="booking"><input aria-label="Guest name"> <button>Send request</button></section>
+<section></section>
+<script>
+  // Animated from script, the way smooth-scroll libraries do it: no network, no load event.
+  function glide(to, ms) {
+    const from = scrollY, start = performance.now();
+    requestAnimationFrame(function frame(now) {
+      const p = Math.min((now - start) / ms, 1);
+      scrollTo(0, from + (to - from) * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) requestAnimationFrame(frame);
+    });
+  }
+</script>

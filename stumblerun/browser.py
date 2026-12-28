@@ -177,6 +177,26 @@ OBSERVE_JS = """(tag_elements) => {
   return {text: text.join('\\n').slice(0, 20000), elements, scroll: scrollY};
 }"""
 
+# Resolves once scroll position and layout hold still, or after `limit` ms.
+# Smooth scrolling is animated from script, so no load or network event ends it.
+STILL_JS = """([quiet, limit]) => new Promise(done => {
+  const state = () => {
+    const root = document.documentElement;
+    const boxes = [...document.querySelectorAll('h1,h2,h3,p,a,button,input,select,textarea,label,img')]
+      .slice(0, 300).map(e => { const r = e.getBoundingClientRect();
+                               return [r.x, r.y, r.width, r.height].map(Math.round).join(); });
+    return [scrollX, scrollY, root.scrollWidth, root.scrollHeight, ...boxes].join(';');
+  };
+  const start = performance.now();
+  let last = state(), since = start;
+  const timer = setInterval(() => {
+    const now = performance.now(), current = state();
+    if (current !== last) { last = current; since = now; }
+    if (now - since >= quiet || now - start >= limit) { clearInterval(timer); done(); }
+  }, 100);
+})"""
+STILL_MS, STILL_LIMIT_MS = 400, 3000
+
 DANGEROUS = re.compile(
     r"\b(delete|remove|destroy|erase|trash|deactivate|unsubscribe|pay|purchase|buy now|donate|"
     r"place( your)? order|(confirm|complete|submit) (order|payment|purchase)|"
@@ -272,6 +292,10 @@ class BrowserSession:
             self.page.wait_for_load_state("networkidle", timeout=3000)
         except PlaywrightError:
             pass  # apps that poll never go idle
+        try:
+            self.page.evaluate(STILL_JS, [STILL_MS, STILL_LIMIT_MS])
+        except PlaywrightError:
+            pass  # a navigation replaced the page while we waited
 
     def observe(self):
         if self.page.is_closed():
