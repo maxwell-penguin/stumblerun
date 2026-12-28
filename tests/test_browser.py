@@ -19,6 +19,7 @@ def url():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}/page.html"
     server.shutdown()
+    server.server_close()
 
 
 @pytest.fixture(scope="module")
@@ -125,3 +126,58 @@ def test_styled_checkboxes_are_listed_and_named(url, chromium, tmp_path):
             False, True, True, True, True, True, False, True, False]
         with pytest.raises(Blocked, match="Safety"):
             click("Delete my account")
+
+
+def test_validation_messages_reach_the_model(url, chromium, tmp_path):
+    page = url.replace("page.html", "validation.html")
+    with BrowserSession(chromium, page, tmp_path) as browser:
+        seen = browser.observe()
+        assert seen["new_text"] == []
+        browser.act(decide(seen, "click", "Create account"))
+        seen = browser.observe()
+
+        def note(label):
+            return next(e["note"] for e in seen["elements"]
+                        if f'"{label}"' in e["desc"] and not e["desc"].startswith("label"))
+
+        assert note("Name") == 'message: "Required"'
+        assert note("Email") == 'message: "Required"'
+        assert note("City") == note("Bio") == ""
+        assert note("Code") == 'message: "Six digits from your invite"'
+        assert note("First") == note("Last") == note("Create account") == ""
+        assert seen["new_text"] == ["Required", "Required", "2 fields need attention"]
+        everything = str([(e["desc"], e["note"]) for e in seen["elements"]])
+        assert "HIDDEN" not in everything + seen["text"]
+
+
+def test_invalid_fields_are_marked(url, chromium, tmp_path):
+    page = url.replace("page.html", "validation.html")
+    with BrowserSession(chromium, page, tmp_path) as browser:
+        browser.page.evaluate("""() => {
+            document.getElementById('name').setAttribute('aria-invalid', 'true');
+        }""")
+        browser.page.fill("#email", "not-an-email")
+        browser.page.press("#email", "Tab")
+        seen = browser.observe()
+        notes = {e["desc"].split('"')[1]: e["note"] for e in seen["elements"]}
+        assert notes["Name"] == notes["Email"] == "[invalid]"
+        assert notes["City"] == ""
+
+
+def test_required_field_is_marked_only_after_a_failed_submit(url, chromium, tmp_path):
+    page = url.replace("page.html", "required.html")
+    with BrowserSession(chromium, page, tmp_path) as browser:
+        def note(label):
+            seen = browser.observe()
+            return next(e["note"] for e in seen["elements"] if e["desc"].startswith(f'input "{label}"'))
+
+        assert note("Native") == note("Custom") == ""
+        assert note("Flagged") == "[invalid]"  # aria-invalid needs no interaction
+
+        browser.act(decide(browser.observe(), "click", "Send native"))
+        assert (note("Native"), note("Custom")) == ("[invalid]", "")
+        browser.act(decide(browser.observe(), "click", "Send custom"))
+        assert note("Custom") == "[invalid]"
+
+        browser.act(decide(browser.observe(), "type", "Native", text="filled"))
+        assert note("Native") == ""

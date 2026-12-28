@@ -1,0 +1,38 @@
+<!doctype html>
+<title>Sign up</title>
+<style>
+  body { font: 14px sans-serif; }
+  .msg { color: red; display: block; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+</style>
+<form novalidate id="signup">
+  <div class="field"><label for="name">Name</label><input id="name">
+    <span class="sr">HIDDEN screen reader text</span><span style="display:none">HIDDEN template</span></div>
+  <div class="field"><label for="email">Email</label><input id="email" type="email"></div>
+  <div class="field"><label for="city">City</label><input id="city" value="Oslo"></div>
+  <div class="field"><label for="bio">Bio</label><textarea id="bio">SECRET VALUE</textarea></div>
+
+  <!-- Linked by aria, message outside any wrapper. -->
+  <label for="code">Code</label><input id="code" aria-describedby="code-help">
+  <p id="code-help">Six digits from your invite</p>
+
+  <!-- Two fields sharing one wrapper: neither may take the other's text. -->
+  <div><input aria-label="First"> <input aria-label="Last"> <span>SHARED hint</span></div>
+
+  <button>Create account</button>
+  <p id="status"></p>
+</form>
+<script>
+  signup.onsubmit = event => {
+    event.preventDefault();
+    let bad = 0;
+    for (const id of ['name', 'email', 'city', 'bio']) {
+      const input = document.getElementById(id);
+      if (input.value) continue;
+      input.parentElement.classList.add('error');
+      input.parentElement.insertAdjacentHTML('beforeend', '<span class="msg">Required</span>');
+      bad++;
+    }
+    document.getElementById('status').textContent = bad + ' fields need attention';
+  };
+</script>

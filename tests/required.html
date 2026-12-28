@@ -1,0 +1,7 @@
+<!doctype html>
+<title>Required fields</title>
+<!-- The browser itself blocks this submit. -->
+<form><input aria-label="Native" required> <button>Send native</button></form>
+<!-- The page handles this one; the browser shows nothing. -->
+<form novalidate onsubmit="event.preventDefault()"><input aria-label="Custom" required> <button>Send custom</button></form>
+<input aria-label="Flagged" aria-invalid="true">

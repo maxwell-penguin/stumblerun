@@ -59,7 +59,8 @@ class ClaudeModel:
         page = json.dumps({
             "url": seen["url"],
             "visible_text": seen["text"],
-            "elements": [f"{e['id']}: {e['desc']}" for e in seen["elements"]],
+            "elements": [f"{e['id']}: {e['desc']} {e.get('note', '')}".rstrip() for e in seen["elements"]],
+            "new_since_last_action": seen.get("new_text", []),
             "popups": seen["notices"],
         }, ensure_ascii=False).replace("<", "\\u003c")  # page cannot close the tag
         past = "\n".join(
