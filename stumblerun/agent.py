@@ -16,6 +16,8 @@ from urllib.parse import quote, quote_plus
 TIMEOUT_SECONDS = 300
 MAX_FAILURES = 3
 GROUP_TIMEOUT = 60
+UNSENT_TITLE = "No request was seen sending this form's data"
+UNSENT_NOTE = "This does not show the data was lost: an app may save it in the browser."
 SEVERITIES = ("blocker", "major", "minor")
 
 
@@ -70,12 +72,22 @@ def check_findings(raw, notes):
     return findings, warnings
 
 
+def unsent_findings(unsent):
+    """Findings from what the code observed. `unsent` is [(step, url)]."""
+    by_url = {}
+    for step, url in unsent:
+        by_url.setdefault(url, []).append(step)
+    return [{"title": UNSENT_TITLE, "severity": "major", "steps": steps, "url": url,
+             "source": "code", "note": UNSENT_NOTE} for url, steps in by_url.items()]
+
+
 def run_agent(browser, model, run_dir, goal, url, max_steps=20,
               timeout=TIMEOUT_SECONDS, clock=time.monotonic):
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     start = clock()
     steps, history, secrets, failures = [], [], set(), Counter()
+    unsent = []
     result, detail = "max_steps", f"Reached the limit of {max_steps} steps."
 
     def flush():
@@ -132,7 +144,12 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
                 if clock() - start >= timeout:
                     result, detail = "timeout", f"Stopped after {timeout} seconds."
                     break
-                browser.act(decision)
+                try:
+                    browser.act(decision)
+                finally:
+                    if getattr(browser, "unsent", None):
+                        unsent.append((number, redact(browser.unsent, secrets)))
+                        browser.unsent = None
             except Refused as exc:
                 step["error"] = str(exc)
                 result, detail = "error", str(exc)
@@ -170,19 +187,25 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
                 model.group(notes, outcome, GROUP_TIMEOUT), notes)
             for finding in findings:
                 finding["title"] = redact(finding["title"], secrets)
-            (run_dir / "findings.json").write_text(json.dumps(findings, indent=2) + "\n")
         except (Exception, KeyboardInterrupt) as exc:
             findings, warnings = None, []
             print(redact(f"Grouping failed, writing the ungrouped report: {type(exc).__name__}: {exc}",
                          secrets), file=sys.stderr)
 
     grouped = findings is not None
+    from_code = unsent_findings(unsent)
+    everything = sorted(from_code + (findings or []),
+                        key=lambda f: (SEVERITIES.index(f["severity"]), f["steps"][0]))
+    if grouped or from_code:
+        (run_dir / "findings.json").write_text(json.dumps(everything, indent=2) + "\n")
     lines = ["# Stumblerun report", ""]
-    if grouped:
+    if grouped or from_code:
         lines += ["## Findings", ""]
-        for f in findings:
+        for f in everything:
             numbers = ", ".join(map(str, f["steps"]))
             lines.append(f"- **{f['severity']}**: {f['title']} (steps {numbers}; {f['url']})")
+            if f.get("note"):
+                lines.append(f"  - {f['note']}")
         lines += [f"- Note: {w}" for w in warnings]
         lines += ["", "Raw notes are in steps.jsonl.", "", "## Run", ""]
     lines += [

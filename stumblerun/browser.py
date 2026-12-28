@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Error as PlaywrightError
 
+from .outgoing import FLAGGED_JS, SUBMITTED_JS, WATCH_JS, Outgoing, carried
+
 # ponytail: top document only; iframes and shadow DOM are not listed.
 OBSERVE_JS = """(tag_elements) => {
   if (tag_elements)
@@ -250,6 +252,8 @@ class BrowserSession:
         self.elements = {}
         self.last_text = None  # what the model was shown last time
         self.clicked = None  # (messages before the last click, clicked field)
+        self.unsent = None  # page URL, if the last action's form sent nothing we saw
+        self.typed_from = None  # where in the outgoing log the current typing began
         self.context = browser.new_context(
             viewport={"width": 1280, "height": 800},
             record_video_dir=run_dir / "video",
@@ -264,6 +268,7 @@ class BrowserSession:
             context.set_default_timeout(5000)
             context.tracing.start(screenshots=True, snapshots=True)
             context.route("**/*", self._guard)
+            self.outgoing = Outgoing(context)
             context.on("console", lambda m: self.console.append(f"{m.type}: {m.text}"))
             context.on("weberror", lambda e: self.console.append(f"pageerror: {e.error}"))
             context.on("requestfailed", lambda r: self.network.append(
@@ -348,6 +353,37 @@ class BrowserSession:
         state = [(e["desc"], e["invalid"], e["messages"]) for e in seen["elements"]]
         return (self.page.url, seen["scroll"], seen["text"], state), seen["known"]
 
+    def _watch(self, element_id, before, known):
+        start = len(self.outgoing.sent)
+        form = self.page.evaluate(WATCH_JS, element_id)
+        if form is None:
+            return None
+        if self.typed_from is not None:
+            start = min(start, self.typed_from)
+        return self.page, form, before, known, start, len(self.notices)
+
+    def _check_sent(self, page, form, before, known, start, notices):
+        """Set self.unsent if the form submitted, showed something new and sent nothing."""
+        try:
+            if page.is_closed() or not page.evaluate(SUBMITTED_JS):
+                return
+            self.typed_from = None
+            if carried(form["values"], self.outgoing.sent[start:]) is not False:
+                return
+            # Look now: a thank-you message may vanish during the wait below.
+            (_, _, text, _), known_now = self._snapshot()
+            rejected = page.evaluate(FLAGGED_JS, form["keys"]) or any(
+                set(known_now.get(key, [])) - set(known.get(key, [])) for key in form["keys"])
+            page.wait_for_timeout(2000)  # some apps send a little later
+            if carried(form["values"], self.outgoing.sent[start:]) is not False:
+                return
+            old_text = before[2]
+            new_text = Counter(text.split("\n")) - Counter(old_text.split("\n"))
+            if not rejected and (new_text or len(self.notices) > notices):
+                self.unsent = before[0].split("?")[0].split("#")[0]  # a query may hold values
+        except PlaywrightError:
+            pass  # the page moved on while we looked; say nothing
+
     def act(self, decision):
         action = decision["action"]
         element = None
@@ -357,12 +393,15 @@ class BrowserSession:
                 raise ValueError(f"No element number {decision.get('element')} on screen.")
         self.blocked = ""
         self.clicked = None
+        self.unsent = None
         before, known = self._snapshot() if action != "type" else (None, {})
         notices = len(self.notices)
+        watch = None  # set when this action may submit a form
 
         if action == "click":
             if is_dangerous(element["risk"]) or (element["payment"] and "submit" in element["desc"]):
                 raise Blocked("Safety rule: this looks like it would pay for or delete something.")
+            watch = self._watch(element["id"], before, known)
             self.page.locator(f'[data-sr="{element["id"]}"]').click()
         elif action == "type":
             if element["cardField"]:
@@ -371,11 +410,14 @@ class BrowserSession:
             if submit and (element["payment"] or is_dangerous(element["enterRisk"])):
                 raise Blocked("Safety rule: pressing Enter here could pay for or delete something.")
             field = self.page.locator(f'[data-sr="{element["id"]}"]')
+            if self.typed_from is None:  # data may leave while typing (autosave)
+                self.typed_from = len(self.outgoing.sent)
             if element["desc"].startswith("select"):
                 field.select_option(label=decision["text"])
             else:
                 field.fill(decision["text"])
             if submit:
+                watch = self._watch(element["id"], *self._snapshot())
                 field.press("Enter")
         elif action == "scroll":
             self.page.mouse.move(640, 400)
@@ -394,6 +436,8 @@ class BrowserSession:
                 self.page.goto(self.url)
             self._settle()
             raise Blocked(f"That left the app ({left}); returned.")
+        if watch:
+            self._check_sent(*watch)
         if before and len(self.notices) == notices and self._snapshot()[0] == before:
             raise RuntimeError("Nothing visibly changed.")
         if action == "click":
