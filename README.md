@@ -31,8 +31,13 @@ failure.
 
 ## Output: `runs/<session-id>/`
 
-`report.md`, `steps.jsonl`, `console.log`, `network.log`, `trace.zip`
+`report.md`, `findings.json`, `steps.jsonl`, `console.log`, `network.log`, `trace.zip`
 (open with `playwright show-trace runs/<id>/trace.zip`), `video/`.
+
+After the run, one extra model call groups the confusion notes into findings
+(title, severity, steps, URL) shown at the top of `report.md`. Titles and
+severity are the model's judgement; raw notes stay in `steps.jsonl`. If the call
+fails, the report lists the notes step by step and there is no `findings.json`.
 
 ## Use test accounts only
 

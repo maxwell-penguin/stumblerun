@@ -1,11 +1,13 @@
 """The observe -> decide -> act loop, its stop conditions, and the run logs.
 
 `browser` needs observe(), act(decision), console and network (lists of str).
-`model` needs decide(goal, observation, history, timeout) and tokens_in/tokens_out.
+`model` needs decide(goal, observation, history, timeout), group(notes, result, timeout)
+and tokens_in/tokens_out.
 """
 
 import json
 import re
+import sys
 import time
 from collections import Counter
 from pathlib import Path
@@ -13,6 +15,8 @@ from urllib.parse import quote, quote_plus
 
 TIMEOUT_SECONDS = 300
 MAX_FAILURES = 3
+GROUP_TIMEOUT = 60
+SEVERITIES = ("blocker", "major", "minor")
 
 
 class Refused(Exception):
@@ -33,6 +37,37 @@ def redact_goal(goal):
         r"\1\2[REDACTED]",
         goal,
     )
+
+
+def check_findings(raw, notes):
+    """Trust nothing about the grouping: real step numbers only, and no note lost.
+
+    Returns (findings, warnings). Raises if the shape is unusable.
+    """
+    by_step = {n["step"]: n for n in notes}
+    findings, warnings, covered = [], [], set()
+
+    def add(title, severity, numbers):
+        findings.append({"title": title, "severity": severity, "steps": numbers,
+                         "url": by_step[numbers[0]]["url"]})
+        covered.update(numbers)
+
+    for item in raw:
+        title, severity = " ".join(item["title"].split()), item["severity"]
+        if not title or severity not in SEVERITIES:
+            raise ValueError(f"Bad finding: {item!r}")
+        numbers = sorted({n for n in item["steps"] if n in by_step})
+        unknown = [n for n in item["steps"] if n not in by_step]
+        if unknown:
+            warnings.append(f"Removed step numbers with no note {unknown} from: {title}")
+        if numbers:
+            add(title, severity, numbers)
+    for number, note in by_step.items():
+        if number not in covered:
+            warnings.append(f"Step {number} was left out by the grouping and is listed on its own.")
+            add(" ".join(note["confusion"].split()), "minor", [number])
+    findings.sort(key=lambda f: (SEVERITIES.index(f["severity"]), f["steps"][0]))
+    return findings, warnings
 
 
 def run_agent(browser, model, run_dir, goal, url, max_steps=20,
@@ -120,27 +155,55 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
         result, detail = "interrupted", "Stopped by the user."
 
     flush()
-    struggles = [s for s in steps if s["confusion"] or s["error"]]
-    lines = [
-        "# Stumblerun report",
-        "",
+    elapsed = clock() - start
+    notes = [{"step": s["step"], "url": redact(s["url"], secrets),
+              "confusion": redact(s["confusion"], secrets)}
+             for s in steps if s["confusion"].strip()]
+    findings, warnings = None, []
+    before = model.tokens_in, model.tokens_out
+    if notes and result != "interrupted":
+        try:
+            outcome = redact(f"{result}: {detail}", secrets)
+            findings, warnings = check_findings(
+                model.group(notes, outcome, GROUP_TIMEOUT), notes)
+            for finding in findings:
+                finding["title"] = redact(finding["title"], secrets)
+            (run_dir / "findings.json").write_text(json.dumps(findings, indent=2) + "\n")
+        except (Exception, KeyboardInterrupt) as exc:
+            findings, warnings = None, []
+            print(redact(f"Grouping failed, writing the ungrouped report: {type(exc).__name__}: {exc}",
+                         secrets), file=sys.stderr)
+
+    grouped = findings is not None
+    lines = ["# Stumblerun report", ""]
+    if grouped:
+        lines += ["## Findings", ""]
+        for f in findings:
+            numbers = ", ".join(map(str, f["steps"]))
+            lines.append(f"- **{f['severity']}**: {f['title']} (steps {numbers}; {f['url']})")
+        lines += [f"- Note: {w}" for w in warnings]
+        lines += ["", "Raw notes are in steps.jsonl.", "", "## Run", ""]
+    lines += [
         f"- URL: {url}",
         f"- Goal: {redact_goal(goal)}",
         f"- Result: **{result}**: {detail}",
         f"- Total steps: {len(steps)}",
-        f"- Time: {clock() - start:.1f}s",
+        f"- Time: {elapsed:.1f}s",
         f"- Tokens: {model.tokens_in} input, {model.tokens_out} output",
-        "",
-        "## Where it struggled",
-        "",
     ]
+    extra_in, extra_out = model.tokens_in - before[0], model.tokens_out - before[1]
+    if extra_in or extra_out:
+        lines.append(f"  - of which grouping: {extra_in} input, {extra_out} output")
+    # Once grouped, confusion notes are covered above; only errors are left to list.
+    struggles = [s for s in steps if s["error"] or (s["confusion"] and not grouped)]
+    lines += ["", "## Errors" if grouped else "## Where it struggled", ""]
     for s in struggles:
         lines.append(f"- Step {s['step']} ({s['url']}): {s['action']}")
-        if s["confusion"]:
+        if s["confusion"] and not grouped:
             lines.append(f"  - Confusing: {s['confusion']}")
         if s["error"]:
             lines.append(f"  - Error: {s['error']}")
     if not struggles:
-        lines.append("Nothing reported.")
+        lines.append("None." if grouped else "Nothing reported.")
     (run_dir / "report.md").write_text(redact("\n".join(lines), secrets) + "\n")
     return result
