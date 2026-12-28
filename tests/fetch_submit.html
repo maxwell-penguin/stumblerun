@@ -1,0 +1,13 @@
+<!doctype html>
+<title>fetch_submit</title>
+<form >
+  <div><label for="who">Name</label><input id="who" name="who"></div>
+  <div><label for="mail">Email</label><input id="mail" name="mail"></div>
+  <input type="hidden" name="token" value="abc123">
+  <button>Send</button>
+</form>
+<p id="out"></p>
+<script>
+  const form = document.querySelector('form');
+  form.onsubmit = e => { e.preventDefault(); fetch('/api', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(Object.fromEntries(new FormData(form)))}); out.textContent = 'Thanks! Your request was sent.'; };
+</script>

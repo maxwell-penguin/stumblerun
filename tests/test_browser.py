@@ -1,8 +1,10 @@
 """Real Chromium against tests/page.html, served on localhost."""
 
+import base64
 import threading
 import time
 from functools import partial
+from hashlib import sha1
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -15,7 +17,29 @@ from stumblerun.browser import Blocked, BrowserSession
 
 @pytest.fixture(scope="module")
 def url():
-    handler = partial(SimpleHTTPRequestHandler, directory=Path(__file__).parent)
+    class Handler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != "/ws":
+                return super().do_GET()
+            # Just enough of a WebSocket server: accept, then swallow frames.
+            key = self.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+            self.protocol_version = "HTTP/1.1"
+            self.send_response(101)
+            self.send_header("upgrade", "websocket")
+            self.send_header("connection", "Upgrade")
+            self.send_header("sec-websocket-accept", base64.b64encode(sha1(key.encode()).digest()).decode())
+            self.end_headers()
+            while self.connection.recv(4096):
+                pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("content-length", 0)))
+            self.send_response(200)
+            self.send_header("content-type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"<h1>Received, thank you</h1>")
+
+    handler = partial(Handler, directory=Path(__file__).parent)
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}/page.html"
