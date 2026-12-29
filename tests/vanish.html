@@ -1,0 +1,22 @@
+<!doctype html>
+<title>Vanishing messages</title>
+<p>Always here</p>
+<p><button onclick="flash('Saved your choice.')">Save</button></p>
+<form onsubmit="event.preventDefault(); this.reset(); flash('Thanks! Your message has been received.')">
+  <label for="name">Name</label><input id="name">
+  <button>Send</button>
+</form>
+<p><a href="#far">Jump down</a></p>
+<div style="height:2000px"></div>
+<p id="far">Far down the page</p>
+<div style="height:1000px"></div>
+<div id="status"></div>
+<script>
+  function flash(message) {
+    const box = document.createElement('p');
+    box.textContent = message;
+    box.style.cssText = 'position:fixed;top:0;right:0';
+    document.body.append(box);
+    setTimeout(() => box.remove(), 500);
+  }
+</script>
