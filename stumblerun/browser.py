@@ -8,13 +8,30 @@ from playwright.sync_api import Error as PlaywrightError
 
 from .outgoing import FLAGGED_JS, SUBMITTED_JS, WATCH_JS, Outgoing, carried
 
-# ponytail: top document only; iframes and shadow DOM are not listed.
-OBSERVE_JS = """(tag_elements) => {
-  if (tag_elements)
-    document.querySelectorAll('[data-sr]').forEach(e => e.removeAttribute('data-sr'));
-  const inView = r => r.width > 1 && r.height > 1 && r.bottom > 0 && r.right > 0 &&
+# What counts as text a user can read, shared by the observer and the recorder.
+TEXT_JS = """  const inView = r => r.width > 1 && r.height > 1 && r.bottom > 0 && r.right > 0 &&
                       r.top < innerHeight && r.left < innerWidth;
   const shown = e => e.checkVisibility({opacityProperty: true, visibilityProperty: true});
+  const range = document.createRange();
+  const onScreen = (node, anywhere) => {  // a text node the user can actually read
+    const parent = node.parentElement;
+    if (!node.data.trim() || !shown(parent)) return false;
+    const box = parent.getBoundingClientRect();  // 1px boxes are screen-reader-only text
+    if (anywhere) return (box.width > 1 && box.height > 1) || getComputedStyle(parent).display === 'contents';
+    range.selectNodeContents(node);
+    return (inView(box) || getComputedStyle(parent).display === 'contents') && inView(range.getBoundingClientRect());
+  };
+  const textNodes = (root, anywhere) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = [];
+    for (let node; (node = walker.nextNode());) if (onScreen(node, anywhere)) found.push(node);
+    return found;
+  };
+"""
+
+# ponytail: top document only; iframes and shadow DOM are not listed.
+OBSERVE_JS = """(tag_elements) => {
+""" + TEXT_JS + """  if (tag_elements)
+    document.querySelectorAll('[data-sr]').forEach(e => e.removeAttribute('data-sr'));
   const short = s => (s || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
   const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,label,[onclick],' +
               '[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],' +
@@ -78,21 +95,6 @@ OBSERVE_JS = """(tag_elements) => {
       if (text && text !== name) return text;
     }
     return '';
-  };
-
-  const range = document.createRange();
-  const onScreen = (node, anywhere) => {  // a text node the user can actually read
-    const parent = node.parentElement;
-    if (!node.data.trim() || !shown(parent)) return false;
-    const box = parent.getBoundingClientRect();  // 1px boxes are screen-reader-only text
-    if (anywhere) return box.width > 1 && box.height > 1;
-    range.selectNodeContents(node);
-    return (inView(box) || getComputedStyle(parent).display === 'contents') && inView(range.getBoundingClientRect());
-  };
-  const textNodes = (root, anywhere) => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = [];
-    for (let node; (node = walker.nextNode());) if (onScreen(node, anywhere)) found.push(node);
-    return found;
   };
 
   // The message that belongs to a field: what aria points at, else short text in its own wrapper.
@@ -190,6 +192,33 @@ OBSERVE_JS = """(tag_elements) => {
   const text = textNodes(document.body).map(n => n.data.trim());
   return {text: text.join('\\n').slice(0, 20000), elements, known, scroll: scrollY};
 }"""
+
+# Text that shows up after a click or Enter, even if it is gone before the next observation.
+# Only text that was not rendered anywhere before counts, so scrolling adds nothing.
+# ponytail: polled, so text shown for under 200ms, or on a page navigated to, can be missed.
+RECORD_JS = """() => {
+""" + TEXT_JS + """
+  clearInterval(window.__srRec?.timer);
+  const lines = anywhere => textNodes(document.body, anywhere)
+    .filter(n => !n.parentElement.closest('textarea,[contenteditable],script,style'))
+    .map(n => n.data.replace(/\\s+/g, ' ').trim().slice(0, 200));
+  const before = new Set(lines(true)), seen = new Set();
+  const look = () => { for (const t of lines(false)) if (!before.has(t) && seen.size < 50) seen.add(t); };
+  window.__srRec = {timer: setInterval(look, 200), look, lines, seen};
+}"""
+# True if anything has appeared since recording began.
+APPEARED_JS = "() => { window.__srRec?.look(); return !!window.__srRec?.seen.size; }"
+# Stops recording; returns [text, gone] pairs.
+STOP_JS = """() => {
+  const r = window.__srRec;
+  if (!r) return [];  // a new page: its text is in the observation
+  r.look();
+  clearInterval(r.timer);
+  delete window.__srRec;
+  const now = new Set(r.lines(true));
+  return [...r.seen].map(t => [t, !now.has(t)]);
+}"""
+APPEARED_LIMIT = 10
 
 # Resolves once scroll position and layout hold still, or after `limit` ms.
 # Smooth scrolling is animated from script, so no load or network event ends it.
@@ -329,18 +358,26 @@ class BrowserSession:
     def observe(self):
         if self.page.is_closed():
             self.page = self.context.pages[-1]
+        recorded = self.page.evaluate(STOP_JS)
         seen = self.page.evaluate(OBSERVE_JS, True)
         self.elements = {e["id"]: e for e in seen["elements"]}
         known, clicked_field = self.clicked or ({}, None)
         self.clicked = None
-        appeared = []
+        appeared, field_messages = [], []
         for e in seen["elements"]:
             # Not for the clicked field itself: its help text may just be a focus effect.
             before = None if e["field"] == clicked_field else known.get(e["field"])
             e["note"] = field_note(e, before)
+            if e["field"] and e["field"] == clicked_field:
+                field_messages += e["messages"]  # so focus help text is not recorded below
             new = [] if before is None else [m for m in e["messages"] if m not in before]
+            field_messages += new
             if new:  # kept in the action history, so it survives scrolling away
                 appeared.append(f'under "{e["name"]}" ({e["state"]}): "{" ".join(new)[:200]}"')
+        # Other new text, the vanished first. What a field already reports is not repeated.
+        other = [(t, gone) for t, gone in recorded if not any(t in m for m in field_messages)]
+        appeared += [f'"{t}"' + (" (gone now)" if gone else "")
+                     for t, gone in sorted(other, key=lambda x: not x[1])[:APPEARED_LIMIT]]
         notices, self.notices = self.notices, []
         lines = seen["text"].split("\n")
         new = [] if self.last_text is None else list((Counter(lines) - self.last_text).elements())
@@ -402,6 +439,7 @@ class BrowserSession:
             if is_dangerous(element["risk"]) or (element["payment"] and "submit" in element["desc"]):
                 raise Blocked("Safety rule: this looks like it would pay for or delete something.")
             watch = self._watch(element["id"], before, known)
+            self.page.evaluate(RECORD_JS)
             self.page.locator(f'[data-sr="{element["id"]}"]').click()
         elif action == "type":
             if element["cardField"]:
@@ -418,6 +456,7 @@ class BrowserSession:
                 field.fill(decision["text"])
             if submit:
                 watch = self._watch(element["id"], *self._snapshot())
+                self.page.evaluate(RECORD_JS)
                 field.press("Enter")
         elif action == "scroll":
             self.page.mouse.move(640, 400)
@@ -438,7 +477,8 @@ class BrowserSession:
             raise Blocked(f"That left the app ({left}); returned.")
         if watch:
             self._check_sent(*watch)
-        if before and len(self.notices) == notices and self._snapshot()[0] == before:
+        if (before and len(self.notices) == notices and self._snapshot()[0] == before
+                and not self.page.evaluate(APPEARED_JS)):
             raise RuntimeError("Nothing visibly changed.")
         if action == "click":
             self.clicked = known, element["self"]

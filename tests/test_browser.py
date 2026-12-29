@@ -296,3 +296,27 @@ def test_history_has_nothing_for_unchanged_help_text(url, chromium, tmp_path):
     with BrowserSession(chromium, page, tmp_path) as browser:
         run_agent(browser, model, tmp_path, "look", page)
     assert [h.get("appeared") for h in model.history] == [None, None]
+
+
+def test_text_that_vanishes_before_the_observation_is_kept(url, chromium, tmp_path):
+    with BrowserSession(chromium, url.replace("page.html", "vanish.html"), tmp_path) as session:
+        seen = session.observe()
+        session.act({"action": "click", "element": find(seen, "Send")})
+        seen = session.observe()
+        assert "Thanks!" not in seen["text"]  # already gone
+        assert seen["appeared"] == ['"Thanks! Your message has been received." (gone now)']
+
+        # A click whose only effect vanishes is not a failed click.
+        session.act({"action": "click", "element": find(seen, "Save")})
+        assert session.observe()["appeared"] == ['"Saved your choice." (gone now)']
+
+        session.act({"action": "type", "element": find(seen, "Name"), "text": "Ann", "submit": True})
+        assert session.observe()["appeared"] == ['"Thanks! Your message has been received." (gone now)']
+
+
+def test_scrolled_in_and_unchanged_text_is_not_recorded(url, chromium, tmp_path):
+    with BrowserSession(chromium, url.replace("page.html", "vanish.html"), tmp_path) as session:
+        seen = session.observe()
+        session.act({"action": "click", "element": find(seen, "Jump down")})
+        seen = session.observe()
+        assert "Far down the page" in seen["text"] and seen["appeared"] == []
