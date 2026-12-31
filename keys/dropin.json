@@ -1,0 +1,7 @@
+{
+  "flow": "find drop-in badminton times",
+  "problems": [
+    {"id": "P1", "description": "Too many links and too much text make it hard to tell where to click", "people": 1},
+    {"id": "P2", "description": "Finding the drop-in times requires downloading a separate app", "people": 1}
+  ]
+}
