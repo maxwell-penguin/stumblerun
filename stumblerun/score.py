@@ -1,6 +1,6 @@
 """Score runs' findings against a human answer key.
 
-The model only proposes matches. A person reviews matches.json, and the numbers
+The model only proposes matches. A person reviews <key>.matches.json, and the numbers
 come from that file.
 """
 
@@ -153,7 +153,9 @@ def render(problems, rows, found_in):
 def score(key_path, run_dirs, make_model, matches_path=None):
     """Returns (exit code, text). make_model is only called if proposals are needed."""
     problems = load_key(key_path)
-    matches_path = Path(matches_path or Path(key_path).with_name("matches.json"))
+    key_path = Path(key_path)
+    # One file per key: problem ids such as P1 repeat across keys.
+    matches_path = Path(matches_path or key_path.with_name(f"{key_path.stem}.matches.json"))
     names = [Path(r).resolve().name for r in run_dirs]
     if len(set(names)) != len(names):
         raise ScoreError("Each run folder needs a different name, and can be listed once.")
