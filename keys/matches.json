@@ -593,6 +593,351 @@
         "matches": [],
         "label": "missed"
       }
+    ],
+    "20261231-174204-7a96": [
+      {
+        "id": "f1",
+        "title": "No Catering entry in navigation or other hint of where to request catering",
+        "steps": [
+          2,
+          3,
+          4,
+          5
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f2",
+        "title": "No request was seen sending this form's data",
+        "steps": [
+          9
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f3",
+        "title": "First screen shows a loading indicator at 94% with no clickable controls",
+        "steps": [
+          1
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f4",
+        "title": "In the Hours block, \"Tuesday \u2013 Sunday\" runs straight into \"12:00 PM \u2013 10:00 PM\" with no gap, so the day and time read as one string.",
+        "steps": [
+          6
+        ],
+        "severity": "minor",
+        "matches": [
+          "P1"
+        ],
+        "label": null
+      },
+      {
+        "id": "f5",
+        "title": "Confirmation message disappears quickly, leaving no lasting proof the request was sent",
+        "steps": [
+          10
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f6",
+        "title": "No dedicated catering form with date or headcount fields",
+        "steps": [
+          10
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "false"
+      }
+    ],
+    "20261231-174059-a4ba": [
+      {
+        "id": "f1",
+        "title": "No Catering or group order link in navigation; unclear where to send request",
+        "steps": [
+          2,
+          3,
+          4
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f2",
+        "title": "No request was seen sending this form's data",
+        "steps": [
+          8
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f3",
+        "title": "Confirmation message disappears quickly, leaving empty form with no lasting proof of sending",
+        "steps": [
+          9
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f4",
+        "title": "First screen shows only a percentage and menu words, nothing clickable or about catering",
+        "steps": [
+          1
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f5",
+        "title": "In the Hours block, 'Tuesday \u2013 Sunday' runs straight into '12:00 PM \u2013 10:00 PM' with no gap, so it reads as 'Sunday12:00 PM' (also seen in steps 6\u20139).",
+        "steps": [
+          5
+        ],
+        "severity": "minor",
+        "matches": [
+          "P1"
+        ],
+        "label": null
+      }
+    ],
+    "20261231-173955-afc7": [
+      {
+        "id": "f1",
+        "title": "No Catering or Contact link in top navigation",
+        "steps": [
+          2,
+          3,
+          4
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f2",
+        "title": "No request was seen sending this form's data",
+        "steps": [
+          8
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f3",
+        "title": "Send confirmation disappears quickly, leaving no lasting sign",
+        "steps": [
+          9
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f4",
+        "title": "Loading percentage overlay blocks the page on arrival",
+        "steps": [
+          1
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f5",
+        "title": "The \"Visit Us\" header button has no horizontal padding, so its label runs to the edges of the pill and the first and last letters spill past its rounded ends.",
+        "steps": [
+          2
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f6",
+        "title": "In the Hours block, \"Tuesday \u2013 Sunday\" runs straight into \"12:00 PM \u2013 10:00 PM\" with no gap, so the day and time read as one string.",
+        "steps": [
+          5
+        ],
+        "severity": "minor",
+        "matches": [
+          "P1"
+        ],
+        "label": null
+      },
+      {
+        "id": "f7",
+        "title": "No dedicated catering form or fields for date and headcount",
+        "steps": [
+          5,
+          7,
+          9
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "false"
+      }
+    ],
+    "20261231-173854-591b": [
+      {
+        "id": "f1",
+        "title": "No visible Catering or Contact entry point in navigation or hero",
+        "steps": [
+          2,
+          3,
+          4
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f2",
+        "title": "No request was seen sending this form's data",
+        "steps": [
+          8
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f3",
+        "title": "Loading percentage screen blocks links and buttons at start",
+        "steps": [
+          1
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f4",
+        "title": "The \"Visit Us\" label in the header fills its orange pill edge to edge, with the first and last letters spilling onto the rounded ends (also on later steps).",
+        "steps": [
+          2
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f5",
+        "title": "In the Hours block, \"Tuesday \u2013 Sunday\" runs straight into \"12:00 PM \u2013 10:00 PM\" with no gap, so the day and time read as one string (also in steps 6\u20139).",
+        "steps": [
+          5
+        ],
+        "severity": "minor",
+        "matches": [
+          "P1"
+        ],
+        "label": null
+      },
+      {
+        "id": "f6",
+        "title": "No dedicated catering form with party size or date fields",
+        "steps": [
+          7,
+          9
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f7",
+        "title": "Send confirmation disappears shortly after appearing",
+        "steps": [
+          9
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "missed"
+      }
+    ],
+    "20261231-173751-8591": [
+      {
+        "id": "f1",
+        "title": "No Catering entry in top navigation",
+        "steps": [
+          2,
+          3,
+          4
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f2",
+        "title": "No request was seen sending this form's data",
+        "steps": [
+          8
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f3",
+        "title": "Initial percentage loader blocks interaction",
+        "steps": [
+          1
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f4",
+        "title": "In the Hours block, \"Tuesday \u2013 Sunday\" runs straight into \"12:00 PM \u2013 10:00 PM\" with no gap, so the day range and opening time read as one string.",
+        "steps": [
+          5
+        ],
+        "severity": "minor",
+        "matches": [
+          "P1"
+        ],
+        "label": null
+      },
+      {
+        "id": "f5",
+        "title": "No dedicated catering form or date and headcount fields",
+        "steps": [
+          5,
+          7
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "false"
+      },
+      {
+        "id": "f6",
+        "title": "Confirmation message disappears quickly",
+        "steps": [
+          9
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "missed"
+      }
     ]
   }
 }
