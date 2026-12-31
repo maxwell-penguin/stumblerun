@@ -16,6 +16,8 @@ from urllib.parse import quote, quote_plus
 TIMEOUT_SECONDS = 300
 MAX_FAILURES = 3
 GROUP_TIMEOUT = 60
+LAYOUT_TIMEOUT = 120
+MAX_SHOTS = 20  # about 1,400 input tokens each
 UNSENT_TITLE = "No request was seen sending this form's data"
 UNSENT_NOTE = "This does not show the data was lost: an app may save it in the browser."
 SEVERITIES = ("blocker", "major", "minor")
@@ -81,13 +83,23 @@ def unsent_findings(unsent):
              "source": "code", "note": UNSENT_NOTE} for url, steps in by_url.items()]
 
 
+def layout_findings(shots, urls, raw):
+    """`shots` is [(step, png)]. Real step numbers only; anything else is dropped."""
+    shown = {step for step, _ in shots}
+    return [{"title": " ".join(item["title"].split()), "severity": item["severity"],
+             "steps": [item["step"]], "url": urls[item["step"]], "source": "screenshot",
+             "note": "Seen in a screenshot, not in the page text."}
+            for item in raw
+            if item["step"] in shown and item["severity"] in SEVERITIES and item["title"].strip()]
+
+
 def run_agent(browser, model, run_dir, goal, url, max_steps=20,
               timeout=TIMEOUT_SECONDS, clock=time.monotonic):
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     start = clock()
     steps, history, secrets, failures = [], [], set(), Counter()
-    unsent = []
+    unsent, shots, seen_shots = [], [], set()
     result, detail = "max_steps", f"Reached the limit of {max_steps} steps."
 
     def flush():
@@ -121,6 +133,15 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
                 if history and seen.get("appeared"):  # caused by the previous step's click
                     history[-1]["appeared"] = seen["appeared"]
                 step["url"] = seen["url"]
+                try:  # a view already shown is not sent again
+                    png = browser.screenshot() if hasattr(browser, "screenshot") else None
+                    if png and hash(png) not in seen_shots and len(shots) < MAX_SHOTS:
+                        seen_shots.add(hash(png))
+                        shots.append((number, png))
+                        (run_dir / "screenshots").mkdir(exist_ok=True)
+                        (run_dir / "screenshots" / f"step-{number}.png").write_bytes(png)
+                except Exception:
+                    pass  # a missing screenshot must not stop the run
                 key = "no_action"
                 decision = model.decide(goal, seen, history, remaining)
                 action = decision["action"]
@@ -192,8 +213,20 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
             print(redact(f"Grouping failed, writing the ungrouped report: {type(exc).__name__}: {exc}",
                          secrets), file=sys.stderr)
 
+    mid = model.tokens_in, model.tokens_out
+    from_shots = []
+    if shots and result != "interrupted":
+        try:
+            urls = {s["step"]: redact(s["url"] or "", secrets) for s in steps}
+            from_shots = layout_findings(shots, urls, model.layout(shots, LAYOUT_TIMEOUT))
+            for finding in from_shots:
+                finding["title"] = redact(finding["title"], secrets)
+        except (Exception, KeyboardInterrupt) as exc:
+            print(redact(f"Screenshot review failed: {type(exc).__name__}: {exc}", secrets),
+                  file=sys.stderr)
+
     grouped = findings is not None
-    from_code = unsent_findings(unsent)
+    from_code = unsent_findings(unsent) + from_shots
     everything = sorted(from_code + (findings or []),
                         key=lambda f: (SEVERITIES.index(f["severity"]), f["steps"][0]))
     if grouped or from_code:
@@ -203,7 +236,8 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
         lines += ["## Findings", ""]
         for f in everything:
             numbers = ", ".join(map(str, f["steps"]))
-            lines.append(f"- **{f['severity']}**: {f['title']} (steps {numbers}; {f['url']})")
+            lines.append(f"- **{f['severity']}**: {f['title']} (steps {numbers}; {f['url']})"
+                         + (" [from screenshots]" if f.get("source") == "screenshot" else ""))
             if f.get("note"):
                 lines.append(f"  - {f['note']}")
         lines += [f"- Note: {w}" for w in warnings]
@@ -216,9 +250,9 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
         f"- Time: {elapsed:.1f}s",
         f"- Tokens: {model.tokens_in} input, {model.tokens_out} output",
     ]
-    extra_in, extra_out = model.tokens_in - before[0], model.tokens_out - before[1]
-    if extra_in or extra_out:
-        lines.append(f"  - of which grouping: {extra_in} input, {extra_out} output")
+    for label, a, b in (("grouping", before, mid), ("screenshots", mid, (model.tokens_in, model.tokens_out))):
+        if b != a:
+            lines.append(f"  - of which {label}: {b[0] - a[0]} input, {b[1] - a[1]} output")
     # Once grouped, confusion notes are covered above; only errors are left to list.
     struggles = [s for s in steps if s["error"] or (s["confusion"] and not grouped)]
     lines += ["", "## Errors" if grouped else "## Where it struggled", ""]

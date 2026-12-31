@@ -385,6 +385,10 @@ class BrowserSession:
         return {"url": self.page.url, "notices": notices, "appeared": appeared, **seen,
                 "text": seen["text"][:4000], "new_text": new[:30]}
 
+    def screenshot(self):
+        """PNG of what the window shows now."""
+        return self.page.screenshot(animations="disabled")
+
     def _snapshot(self):
         seen = self.page.evaluate(OBSERVE_JS, False)  # keep the numbers the model saw
         state = [(e["desc"], e["invalid"], e["messages"]) for e in seen["elements"]]

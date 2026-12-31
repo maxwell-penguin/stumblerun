@@ -39,6 +39,17 @@ After the run, one extra model call groups the confusion notes into findings
 severity are the model's judgement; raw notes stay in `steps.jsonl`. If the call
 fails, the report lists the notes step by step and there is no `findings.json`.
 
+## Layout defects from screenshots
+
+Each distinct view the agent sees is saved to `screenshots/step-N.png` (identical
+pixels are skipped; at most 20). After the run, one extra model call looks at them
+and reports only clear defects: overlapping text, clipped content, controls
+spilling out. These appear in the findings marked `[from screenshots]`. Cost is
+about 1,500 input tokens per distinct view plus about 500 (measured: 2 views = 3,499
+input, 161 output). Cut-off at the window edge is treated as scrolling, not a defect.
+`STUMBLERUN_LIVE=1 pytest` also runs a live check on `tests/overlap.html` and
+`tests/clean.html`.
+
 ## Forms that send nothing
 
 After a click or Enter submits a `<form>` and new text appears, the report adds
