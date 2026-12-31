@@ -73,8 +73,9 @@ Write one key per flow, from what real people hit:
 stumblerun score --key keys/reserve.json --runs runs/<id1> runs/<id2>
 ```
 
-The first call asks the model to propose matches, writes `matches.json` beside the
-key (or `--matches <file>`) and stops. Review it: fix any `matches`, and where it
+The first call asks the model to propose matches, writes `<key>.matches.json` beside the
+key (`keys/reserve.json` gives `keys/reserve.matches.json`; or use `--matches <file>`)
+and stops. Each key has its own file, so ids like `P1` never collide between keys. Review it: fix any `matches`, and where it
 is empty set `"label"` to `"false"` or `"missed"` (real, but not in the key). Run
 the same command again to score. That uses your file and calls no model; only runs
 not yet in the file get new proposals.

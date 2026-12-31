@@ -46,7 +46,7 @@ def setup(tmp_path):
     runs = [make_run(tmp_path, "a", ["P1 a", "P2 b", "odd c"]),
             make_run(tmp_path, "b", ["P1 a", "new b", "P1 again", "odd d"]),
             make_run(tmp_path, "c", None, confusion="")]
-    return key, runs, tmp_path / "matches.json"
+    return key, runs, tmp_path / "key.matches.json"
 
 
 def label(path, **labels):
@@ -164,7 +164,7 @@ def test_passwords_are_redacted_and_model_cannot_invent_ids(tmp_path):
 
     model = Liar()
     score(key, [run], lambda: model)
-    saved = (tmp_path / "matches.json").read_text()
+    saved = (tmp_path / "key.matches.json").read_text()
     assert "hunter2" not in saved + json.dumps(model.calls)
     assert "password rules hidden" in saved
     assert json.loads(saved)["runs"]["a"][0]["matches"] == []
@@ -191,3 +191,21 @@ def test_command_line(setup, monkeypatch, capsys, tmp_path):
     monkeypatch.delenv("ANTHROPIC_API_KEY")  # scoring needs no key
     assert cli.main(argv) == 0
     assert "average 71%" in capsys.readouterr().out
+
+
+def test_each_key_has_its_own_matches_file(tmp_path):
+    def write_key(name, text):
+        path = tmp_path / name
+        path.write_text(json.dumps({"problems": [{"id": "P1", "description": text, "people": 1}]}))
+        return path
+
+    one, two = write_key("one.json", "Message unmarked"), write_key("two.json", "Slow loading")
+    run = make_run(tmp_path, "a", ["P1 x"])
+    assert score(one, [run], FakeModel)[0] == 1
+    assert score(two, [run], FakeModel)[0] == 1  # not mistaken for one.json's saved run
+    assert json.loads((tmp_path / "one.matches.json").read_text())["problems"] == {"P1": "Message unmarked"}
+    assert json.loads((tmp_path / "two.matches.json").read_text())["problems"] == {"P1": "Slow loading"}
+    assert not (tmp_path / "matches.json").exists()
+    for key in (one, two):
+        code, text = score(key, [run], never)
+        assert code == 0 and "Warning" not in text and "recall 100%" in text
