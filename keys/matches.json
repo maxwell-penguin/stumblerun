@@ -1,6 +1,7 @@
 {
   "problems": {
-    "P1": "Visit Us section is cramped: text overlaps and a button spills outside it"
+    "P1": "Visit Us section is cramped: text overlaps and a button spills outside it",
+    "P2": "Finding the drop-in times requires downloading a separate app"
   },
   "runs": {
     "20261228-133606-b6a1": [
@@ -933,6 +934,171 @@
         "title": "Confirmation message disappears quickly",
         "steps": [
           9
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "missed"
+      }
+    ],
+    "20261231-175108-df70": [
+      {
+        "id": "f1",
+        "title": "Drop-in badminton days and times not listed; only referred to the app or an external shop site's calendar",
+        "steps": [
+          3,
+          4,
+          5
+        ],
+        "severity": "blocker",
+        "matches": [
+          "P2"
+        ],
+        "label": null
+      },
+      {
+        "id": "f2",
+        "title": "The carousel's pagination dots are drawn over the \"INTRAMURALS\" banner lettering, with one dot wrapping onto a second row at the bottom right.",
+        "steps": [
+          1
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "missed"
+      }
+    ],
+    "20261231-175038-62bd": [
+      {
+        "id": "f1",
+        "title": "Schedules page shows no badminton days or times, only links to an app or off-site calendar",
+        "steps": [
+          3,
+          4,
+          5
+        ],
+        "severity": "blocker",
+        "matches": [
+          "P2"
+        ],
+        "label": null
+      },
+      {
+        "id": "f2",
+        "title": "The carousel pagination dots are drawn over the end of the \"INTRAMURALS\" banner lettering, with one dot wrapping onto a second row at the lower left of the group.",
+        "steps": [
+          1
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "missed"
+      }
+    ],
+    "20261231-175005-dcde": [
+      {
+        "id": "f1",
+        "title": "Badminton drop-in days and times missing from Schedules page; users sent to app or external shop site",
+        "steps": [
+          3,
+          4,
+          5
+        ],
+        "severity": "blocker",
+        "matches": [
+          "P2"
+        ],
+        "label": null
+      },
+      {
+        "id": "f2",
+        "title": "The carousel pagination dots are drawn over the end of the \"INTRAMURALS\" banner lettering, with one dot wrapping onto a second row below the others.",
+        "steps": [
+          1
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "missed"
+      }
+    ],
+    "20261231-174928-3acb": [
+      {
+        "id": "f1",
+        "title": "Drop-in badminton has no days or times on schedules page; only points to app or external calendar",
+        "steps": [
+          3,
+          4,
+          5
+        ],
+        "severity": "blocker",
+        "matches": [
+          "P2"
+        ],
+        "label": null
+      },
+      {
+        "id": "f2",
+        "title": "The carousel's pagination dots are drawn over the end of the \"INTRAMURALS\" banner lettering, with one dot wrapping onto a second row.",
+        "steps": [
+          1
+        ],
+        "severity": "minor",
+        "matches": [],
+        "label": "missed"
+      }
+    ],
+    "20261231-174832-5c98": [
+      {
+        "id": "f1",
+        "title": "No badminton drop-in days or times shown; users are sent to an app or external calendar",
+        "steps": [
+          3,
+          4,
+          6,
+          8
+        ],
+        "severity": "blocker",
+        "matches": [
+          "P2"
+        ],
+        "label": null
+      },
+      {
+        "id": "f2",
+        "title": "External calendar is said to be at the bottom of another site's main page",
+        "steps": [
+          3,
+          4,
+          6
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f3",
+        "title": "Drop-in Sports link lands on a long schedules page with no badminton in view",
+        "steps": [
+          5
+        ],
+        "severity": "major",
+        "matches": [],
+        "label": "missed"
+      },
+      {
+        "id": "f4",
+        "title": "Rec App page offers only app store downloads, no web schedule",
+        "steps": [
+          7
+        ],
+        "severity": "major",
+        "matches": [
+          "P2"
+        ],
+        "label": null
+      },
+      {
+        "id": "f5",
+        "title": "The carousel pagination dots are drawn over the end of the \"INTRAMURALS\" banner lettering, with the last dot wrapping onto a second row.",
+        "steps": [
+          1
         ],
         "severity": "minor",
         "matches": [],
