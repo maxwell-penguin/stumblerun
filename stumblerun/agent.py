@@ -27,10 +27,18 @@ class Refused(Exception):
     """The model declined. Retrying will not help."""
 
 
-def redact(text, secrets):
-    for secret in sorted(secrets, key=len, reverse=True):
-        for form in (secret, quote(secret, safe=""), quote_plus(secret)):
-            text = text.replace(form, "[REDACTED]")
+MIN_MASKED = 4  # shorter values would mangle unrelated text
+
+
+def redact(text, secrets, typed=()):
+    """Passwords become [REDACTED]. Other typed values keep only their length."""
+    marks = [(v, "[REDACTED]") for v in secrets]
+    marks += [(v, f"[typed {len(v)} chars]") for v in typed
+              if len(v) >= MIN_MASKED and v not in secrets]
+    for value, mark in sorted(marks, key=lambda m: len(m[0]), reverse=True):
+        # As typed, URL-encoded, and as it appears inside a JSON string.
+        for form in {value, quote(value, safe=""), quote_plus(value), json.dumps(value)[1:-1]}:
+            text = re.sub(re.escape(form), lambda _: mark, text, flags=re.IGNORECASE)
     return text
 
 
@@ -94,12 +102,18 @@ def layout_findings(shots, urls, raw):
 
 
 def run_agent(browser, model, run_dir, goal, url, max_steps=20,
-              timeout=TIMEOUT_SECONDS, clock=time.monotonic):
+              timeout=TIMEOUT_SECONDS, clock=time.monotonic, keep_values=False):
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     start = clock()
     steps, history, secrets, failures = [], [], set(), Counter()
     unsent, shots, seen_shots = [], [], set()
+    typed = set()  # what was typed (not passwords)
+
+    def saved(text):
+        # Everything written or printed goes through here. What the model is
+        # sent is only ever redacted with `secrets`, as before.
+        return redact(text, secrets, () if keep_values else typed)
     result, detail = "max_steps", f"Reached the limit of {max_steps} steps."
 
     def flush():
@@ -107,10 +121,10 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
         # removed from earlier lines.
         def write(name, lines):
             (run_dir / name).write_text(
-                "".join(redact(line, secrets) + "\n" for line in lines))
+                "".join(saved(line) + "\n" for line in lines))
 
         def clean(value):
-            return redact(value, secrets) if isinstance(value, str) else value
+            return saved(value) if isinstance(value, str) else value
 
         (run_dir / "steps.jsonl").write_text("".join(
             json.dumps({k: clean(v) for k, v in s.items()}) + "\n" for s in steps))
@@ -149,6 +163,8 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
                                if e["id"] == decision.get("element")), "")
                 if action == "type" and decision.get("text") and re.search(r"(?i)passw|passcode", target):
                     secrets.add(decision["text"])
+                elif action == "type" and decision.get("text") and not target.startswith("select"):
+                    typed.add(decision["text"])  # a dropdown choice is page text, not typed
                 label = action
                 if action in ("click", "type"):
                     label += f" {target or decision.get('element')}"
@@ -169,7 +185,7 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
                     browser.act(decision)
                 finally:
                     if getattr(browser, "unsent", None):
-                        unsent.append((number, redact(browser.unsent, secrets)))
+                        unsent.append((number, browser.unsent))
                         browser.unsent = None
             except Refused as exc:
                 step["error"] = str(exc)
@@ -188,7 +204,7 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
             finally:
                 step["duration"] = round(clock() - step_start, 2)
                 flush()
-                print(redact(f"[{number}] {step['action']} {step['error']}".rstrip(), secrets), flush=True)
+                print(saved(f"[{number}] {step['action']} {step['error']}".rstrip()), flush=True)
             history.append({"step": number, "action": step["action"],
                             "error": step["error"]})
     except KeyboardInterrupt:
@@ -210,8 +226,8 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
                 finding["title"] = redact(finding["title"], secrets)
         except (Exception, KeyboardInterrupt) as exc:
             findings, warnings = None, []
-            print(redact(f"Grouping failed, writing the ungrouped report: {type(exc).__name__}: {exc}",
-                         secrets), file=sys.stderr)
+            print(saved(f"Grouping failed, writing the ungrouped report: {type(exc).__name__}: {exc}"),
+                  file=sys.stderr)
 
     mid = model.tokens_in, model.tokens_out
     from_shots = []
@@ -222,15 +238,14 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
             for finding in from_shots:
                 finding["title"] = redact(finding["title"], secrets)
         except (Exception, KeyboardInterrupt) as exc:
-            print(redact(f"Screenshot review failed: {type(exc).__name__}: {exc}", secrets),
-                  file=sys.stderr)
+            print(saved(f"Screenshot review failed: {type(exc).__name__}: {exc}"), file=sys.stderr)
 
     grouped = findings is not None
     from_code = unsent_findings(unsent) + from_shots
     everything = sorted(from_code + (findings or []),
                         key=lambda f: (SEVERITIES.index(f["severity"]), f["steps"][0]))
     if grouped or from_code:
-        (run_dir / "findings.json").write_text(json.dumps(everything, indent=2) + "\n")
+        (run_dir / "findings.json").write_text(saved(json.dumps(everything, indent=2)) + "\n")
     lines = ["# Stumblerun report", ""]
     if grouped or from_code:
         lines += ["## Findings", ""]
@@ -264,5 +279,5 @@ def run_agent(browser, model, run_dir, goal, url, max_steps=20,
             lines.append(f"  - Error: {s['error']}")
     if not struggles:
         lines.append("None." if grouped else "Nothing reported.")
-    (run_dir / "report.md").write_text(redact("\n".join(lines), secrets) + "\n")
+    (run_dir / "report.md").write_text(saved("\n".join(lines)) + "\n")
     return result

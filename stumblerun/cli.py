@@ -60,6 +60,8 @@ def main(argv=None):
     scoring.add_argument("--matches", type=Path, help="default: matches.json beside the key")
     run.add_argument("--url", required=True)
     run.add_argument("--goal", required=True)
+    run.add_argument("--keep-values", action="store_true",
+                     help="do not mask typed values in saved text (passwords are always masked)")
     run.add_argument("--max-steps", type=positive, default=20)
     args = parser.parse_args(argv)
 
@@ -78,7 +80,8 @@ def main(argv=None):
         with sync_playwright() as playwright:
             chromium = playwright.chromium.launch()
             with BrowserSession(chromium, args.url, run_dir) as browser:
-                result = run_agent(browser, model, run_dir, args.goal, args.url, args.max_steps)
+                result = run_agent(browser, model, run_dir, args.goal, args.url, args.max_steps,
+                                    keep_values=args.keep_values)
             chromium.close()
     except Exception as exc:
         print(f"Run failed: {str(exc).split(chr(10) + 'Call log:')[0]}", file=sys.stderr)

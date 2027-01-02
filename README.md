@@ -89,9 +89,23 @@ Do not put passwords in keys; only `password: x` or `password=x` forms are redac
 
 ## Use test accounts only
 
-Typed passwords are removed from `steps.jsonl`, `report.md`, `console.log`,
-`network.log` and terminal output. **The video and the trace are not redacted**:
-the trace records typed values and request bodies, passwords included. Page
+Everything the agent types is masked in `steps.jsonl`, `report.md`,
+`findings.json`, `console.log`, `network.log` and terminal output. A typed value
+becomes `[typed 7 chars]` (field name and length stay, so you can debug) and a
+typed password becomes `[REDACTED]`. It is masked wherever it appears in those
+files: in the goal, the model's reasoning, URL query strings and page text it
+quotes, in plain, URL-encoded or JSON-escaped form, ignoring case. The model still
+sees everything during the run; only what is saved or printed is masked.
+`--keep-values` turns this off for typed values (passwords stay masked).
+
+Limits: values shorter than 4 characters and dropdown choices are not masked; a
+value the page reformats (for example a phone number with added dashes) is not
+recognised; a value in the goal that the agent never typed is not masked (only
+`password: x` forms are).
+
+**The video, the trace (`trace.zip`) and the screenshots are not masked.** They
+show the page as it was, and the trace records typed values and request bodies,
+passwords included. Page
 text, the goal (with any credentials in it) and what you type are also sent to
 the Anthropic API.
 
