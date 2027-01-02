@@ -115,6 +115,17 @@ def test_password_is_redacted_going_in_and_coming_out(tmp_path, capsys):
     assert "hunter2" not in capsys.readouterr().err
 
 
+def test_keep_values_still_masks_passwords(tmp_path):
+    class Typing(FakeModel):
+        def decide(self, *args):
+            return {**super().decide(*args), "action": "type", "text": "hunter2"}
+
+    run_agent(FakeBrowser(), Typing(["hunter2 was rejected", ""], []), tmp_path, "goal",
+              "http://app/", keep_values=True)
+    for path in tmp_path.iterdir():
+        assert "hunter2" not in path.read_text(), path.name
+
+
 def test_group_request_fences_the_notes():
     block = SimpleNamespace(type="tool_use", name="report_findings", input={"findings": []})
     usage = SimpleNamespace(input_tokens=5, output_tokens=2,

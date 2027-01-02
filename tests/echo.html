@@ -1,0 +1,10 @@
+<!doctype html>
+<title>Echo</title>
+<h1>Search</h1>
+<label for="q">Query</label> <input id="q">
+<button onclick="
+  console.log('searched ' + q.value);
+  history.replaceState(null, '', '?q=' + encodeURIComponent(q.value));
+  fetch('/missing?q=' + encodeURIComponent(q.value));
+  out.textContent = 'You searched ' + q.value;">Search</button>
+<p id="out"></p>
